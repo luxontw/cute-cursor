@@ -13,7 +13,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var rate: Float = 0, movedAt = 0.0
     private var lastTime = 0.0, lastMouse = CGPoint(x: -1e6, y: -1e6), startTime = 0.0
     private var state = "idle", frames = 0
-    private var gripDown = false
+    private var gripDown = false, pressed = false
     private var status: NSStatusItem!
     private let menu = NSMenu(), settings = SettingsWindow()
     private let prefs = UserDefaults.standard
@@ -121,15 +121,21 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let k = e.hasPreciseScrollingDeltas ? 1.0 : 16.0
             send("scroll", -e.scrollingDeltaX * k, -e.scrollingDeltaY * k, t)
         case .leftMouseDown:
+            pressed = true
             if !onYarn { send("press", e.modifierFlags.contains(.control) ? "right" : "left", p.x, p.y, t) }
         case .rightMouseDown: send("press", "right", p.x, p.y, t)
         case .otherMouseDown: if e.buttonNumber == 2 { send("press", "both", p.x, p.y, t) }
-        case .leftMouseUp: send("release")
+        case .leftMouseUp: letGo()
         default:
             lastMouse = screen
             movedAt = now
             send("move", p.x, p.y, t)
         }
+    }
+
+    private func letGo() {
+        pressed = false
+        send("release")
     }
 
     // MARK: Rest
@@ -216,6 +222,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let p = space.engine(m)
             send("move", p.x, p.y, t)
         }
+        // Menus, controls and window dragging keep the mouse-up event to themselves, and the cat would hold on forever.
+        if pressed, NSEvent.pressedMouseButtons & 1 == 0 { letGo() }
         let out = engine.frame(dt: dt, now: t)
         overlay.present(out.surfaces, dpr: space.dpr)
         sound.tick(state, dt: dt)
@@ -343,7 +351,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             link?.invalidate(); link = nil
             overlay.hide(); grip.window_.orderOut(nil)
             sound.silence(); cursor.update(hidden: false)
-            send("release"); send("leave")
+            letGo(); send("leave")
         }
     }
     @objc private func quit() { NSApp.terminate(nil) }

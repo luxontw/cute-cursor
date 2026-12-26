@@ -10,13 +10,17 @@
 > [!NOTE]
 > 需要 macOS 14 以上，支援 Apple 晶片與 Intel。
 
-**安裝**：[從原始碼編譯](#從原始碼編譯)，把 `build/Cute Cursor.app` 放到「應用程式」目錄。
+**安裝**：在這個 Repo 的資料夾用「終端機」執行下面的指令，會編譯 App、裝到「應用程式」目錄並開啟。
 
-**更新**：結束 App，重新編譯後放到「應用程式」目錄覆蓋舊版。
+```sh
+bash build.sh
+```
+
+**更新**：重新執行一次指令即可。
 
 ## 完整移除
 
-在選單關掉「登入時自動開啟」並按「結束 Cute Cursor」，再刪除 `Cute Cursor.app` 和
+在設定關掉「登入時開啟」並按「結束 Cute Cursor」，再刪除 `Cute Cursor.app` 和
 `~/Library/Preferences/local.cute-cursor.cat.plist`。
 
 ## 使用方式
@@ -28,7 +32,10 @@
 - 滾動時貓咪會翻滾
 - 游標輕輕來回移動時貓咪會打呼，用力搖晃則會暈倒
 - 游標靜止一段時間後，貓咪會躺下睡覺
-- 點擊選單列的貓咪圖示，可以播放動作、調整大小，以及開關聲音、毛線球和隱藏系統游標
+- 再次開啟 App 會顯示設定：登入時開啟、幀率、大小、聲音、毛線球等
+- 點擊選單列的貓咪圖示，可以播放動作，或讓貓咪離開、回來
+
+介面有英文和繁體中文，會跟著系統語言切換。
 
 ## 開發
 
@@ -38,14 +45,17 @@
 ### 專案架構
 
 ```text
-build.sh          編譯並簽署通用版 App
-tools/            App 圖示與產生工具、權限設定
+build.sh          編譯、安裝、啟動
+scripts/          建立 macOS App、製作 dmg、產生 App 圖示
 Resources/
+  AppIcon/        App 圖示資源
+  Localization/   介面文字
   engine.js       姿勢、骨架、動作與行為
   host.js         主迴圈：開場、毛線球、揮拍水波、指標圓點
   sounds/         音效
 Sources/
   App.swift       App 主體、選單、輸入
+  Settings.swift  設定視窗、登入時開啟
   Engine.swift    執行 JavaScript 並繪製每一幀
   Overlay.swift   每個螢幕上可穿透點擊的視窗
   Rest.swift      錄製睡覺循環，交給系統播放
@@ -60,12 +70,24 @@ Sources/
 bash build.sh
 ```
 
-編譯後會產生 `build/Cute Cursor.app`。
+編譯後會將應用程式裝到 `/Applications/Cute Cursor.app`（沒有寫入權限時則裝到 `~/Applications` 目錄）。
+
+```sh
+bash scripts/package.sh
+```
+
+在 `dist/` 產生通用版 `CuteCursor.dmg` 和 `CuteCursor.zip`。App 沒有經過 Apple 驗證，
+在另一台 Mac 首次開啟前請執行一次 `xattr -dr com.apple.quarantine "/Applications/Cute Cursor.app"`。
+
+### 新增語言
+
+把 `Resources/Localization/en.lproj` 複製成新語言的資料夾（例如 `ja.lproj`），再翻譯 `Localizable.strings`。
+缺少任何字串時，編譯會停止並列出缺少的項目。
 
 ### 檢查繪製結果
 
 ```sh
-"build/Cute Cursor.app/Contents/MacOS/CuteCursor" --sheet out.png
+"/Applications/Cute Cursor.app/Contents/MacOS/CuteCursor" --sheet out.png
 ```
 
 不開啟視窗，把每個動作的八個影格畫成一張圖。
@@ -74,7 +96,7 @@ bash build.sh
 
 ---
 <p align="center">
-  <img src="tools/icon.svg" alt="Cute Cursor icon" height="150">
+  <img src="Resources/AppIcon/AppIcon.png" alt="Cute Cursor icon" height="150">
   <br>
   在 Mac 桌面上跟著游標走的黑貓。
 </p>

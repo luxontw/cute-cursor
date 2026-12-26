@@ -1,6 +1,5 @@
 import AppKit
 import JavaScriptCore
-import ServiceManagement
 
 final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let engine: Engine
@@ -16,21 +15,21 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var state = "idle", frames = 0
     private var gripDown = false
     private var status: NSStatusItem!
-    private let menu = NSMenu()
+    private let menu = NSMenu(), settings = SettingsWindow()
     private let prefs = UserDefaults.standard
     private var active = true
     private var recorder: Recorder?, loop: Loop?, firstFrame = 0.0, parkedFrom = 0, parkedAt = 0.0, restTimer: Timer?
 
-    private let sizes: [(String, Double)] = [("小", 0.7), ("標準（原版）", 1), ("大", 1.4), ("特大", 2)]
     private let actions: [(String, String)] = [
-        ("走路", "move"), ("奔跑", "run"), ("左手揮拍", "left"), ("右手揮拍", "right"), ("雙手揮拍", "both"),
-        ("抓毛線球伸展", "drag"), ("載入中轉圈", "load"), ("翻滾", "scroll"), ("喵喵叫", "meow"),
-        ("開心打呼", "gentle"), ("暈倒", "hard"), ("休息睡覺", "rest"),
+        (localized("action.walk"), "move"), (localized("action.run"), "run"), (localized("action.left"), "left"),
+        (localized("action.right"), "right"), (localized("action.both"), "both"), (localized("action.drag"), "drag"),
+        (localized("action.load"), "load"), (localized("action.roll"), "scroll"), (localized("action.meow"), "meow"),
+        (localized("action.purr"), "gentle"), (localized("action.dizzy"), "hard"), (localized("action.sleep"), "rest"),
     ]
 
     init(engine: Engine) {
         self.engine = engine
-        prefs.register(defaults: ["sound": true, "hideCursor": true, "yarn": true, "size": 1.0, "bones": false])
+        prefs.register(defaults: Setting.defaults)
         super.init()
     }
 
@@ -83,12 +82,24 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let nc = NotificationCenter.default, ws = NSWorkspace.shared.notificationCenter
         nc.addObserver(self, selector: #selector(screensChanged), name: NSApplication.didChangeScreenParametersNotification, object: nil)
         ws.addObserver(self, selector: #selector(motionChanged), name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
+        for s in Setting.allCases { prefs.addObserver(self, forKeyPath: s.rawValue, context: nil) }
         startTime = now
         startLink()
+        if !openedAtLogin { showSettings() }
+    }
+
+    /// Whether macOS started the app as a login item, rather than the user by opening it.
+    private var openedAtLogin: Bool {
+        let e = NSAppleEventManager.shared().currentAppleEvent
+        return e?.eventID == kAEOpenApplication && e?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
     }
 
     func applicationWillTerminate(_ n: Notification) { cursor.update(hidden: false) }
-    func applicationShouldHandleReopen(_ s: NSApplication, hasVisibleWindows: Bool) -> Bool { if !active { toggleActive() }; return false }
+    func applicationShouldHandleReopen(_ s: NSApplication, hasVisibleWindows: Bool) -> Bool { 
+        if !active { toggleActive() }
+        showSettings()
+        return false
+    }
 
     // MARK: Input. Mouse events need no permission; the cat only reads position, buttons and scrolling.
 
@@ -144,7 +155,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let next = engine.call("restFrame")!.toDouble() + 1 - firstFrame
         parkedFrom = (Int(next.rounded()) % Loop.frames + Loop.frames) % Loop.frames
         parkedAt = t
-        overlay.play(loop, from: parkedFrom)
+        overlay.play(loop, from: parkedFrom, rate: min(prefs.integer(forKey: Setting.frameRate.rawValue), 60))
         link?.isPaused = true
         watch(fast: true)
     }
@@ -208,8 +219,10 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let out = engine.frame(dt: dt, now: t)
         overlay.present(out.surfaces, dpr: space.dpr)
         sound.tick(state, dt: dt)
-        // Full display rate while the pointer moves, 60 when it rests, nothing at all once the cat's sleep is recorded.
-        let want: Float = t - movedAt < 700 && !out.calm ? 120 : 60
+        // The chosen rate while the pointer moves, at most 60 when it rests, nothing at all once the cat's sleep is recorded.
+        // The recording itself always takes 60.
+        let most = Float(prefs.integer(forKey: Setting.frameRate.rawValue))
+        let want = out.calm ? 60 : t - movedAt < 700 ? most : min(most, 60)
         if want != rate {
             rate = want
             l.preferredFrameRateRange = CAFrameRateRange(minimum: want / 2, maximum: want, preferred: want)
@@ -221,7 +234,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func placeGrip() {
-        guard prefs.bool(forKey: "yarn"), let b = engine.call("yarnBall")?.toArray() as? [Double], b.count == 3 else {
+        guard active, prefs.bool(forKey: "yarn"), let b = engine.call("yarnBall")?.toArray() as? [Double], b.count == 3 else {
             if grip.window_.isVisible { grip.window_.orderOut(nil) }
             return
         }
@@ -258,6 +271,14 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         status.button?.toolTip = "Cute Cursor"
         menu.delegate = self
         status.menu = menu
+        // Never visible, but gives the settings window its shortcuts.
+        let main = NSMenu(), top = NSMenuItem(), keys = NSMenu()
+        keys.addItem(withTitle: localized("menu.settings"), action: #selector(showSettings), keyEquivalent: ",").target = self
+        keys.addItem(withTitle: localized("menu.closeWindow"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        keys.addItem(withTitle: localized("menu.quit"), action: #selector(quit), keyEquivalent: "q").target = self
+        top.submenu = keys
+        main.addItem(top)
+        NSApp.mainMenu = main
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -275,39 +296,46 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menu.addItem(i)
             return m
         }
-        add(active ? "讓貓咪離開" : "叫貓咪回來", #selector(toggleActive))
+        func toggle(_ title: String, _ s: Setting) { add(title, #selector(toggle(_:)), on: prefs.bool(forKey: s.rawValue), value: s.rawValue) }
+        add(active ? localized("menu.hideCat") : localized("menu.showCat"), #selector(toggleActive))
         if active {
-            let a = sub("動作")
+            let a = sub(localized("menu.actions"))
             for (title, id) in actions { add(title, #selector(act(_:)), to: a, value: id) }
         }
         menu.addItem(.separator())
-        let s = sub("大小")
-        for (title, v) in sizes { add(title, #selector(setSize(_:)), to: s, on: abs(size - v) < 0.01, value: v) }
-        add("聲音", #selector(toggle(_:)), on: prefs.bool(forKey: "sound"), value: "sound")
-        add("毛線球", #selector(toggle(_:)), on: prefs.bool(forKey: "yarn"), value: "yarn")
-        if cursor.available { add("以貓咪取代系統游標", #selector(toggle(_:)), on: prefs.bool(forKey: "hideCursor"), value: "hideCursor") }
-        add("顯示骨架", #selector(toggle(_:)), on: prefs.bool(forKey: "bones"), value: "bones")
+        let s = sub(localized("settings.size"))
+        for (title, v) in Setting.sizes { add(title, #selector(setSize(_:)), to: s, on: abs(size - v) < 0.01, value: v) }
+        toggle(localized("settings.sound"), .sound)
+        toggle(localized("settings.yarn"), .yarn)
+        if cursor.available { toggle(localized("settings.hideCursor"), .hideCursor) }
         menu.addItem(.separator())
-        add("登入時自動開啟", #selector(toggleLogin), on: SMAppService.mainApp.status == .enabled)
-        add("結束 Cute Cursor", #selector(quit), key: "q")
+        add(localized("settings.openAtLogin"), #selector(toggleLogin), on: LoginItem.enabled)
+        add(localized("menu.settings"), #selector(showSettings), key: ",")
+        add(localized("menu.quit"), #selector(quit), key: "q")
     }
 
     @objc private func act(_ i: NSMenuItem) { send("trigger", i.representedObject as! String) }
-    @objc private func setSize(_ i: NSMenuItem) {
-        prefs.set(i.representedObject as! Double, forKey: "size")
-        send("setSize", size)
-        yarnBounds()
-    }
+    @objc private func setSize(_ i: NSMenuItem) { prefs.set(i.representedObject as! Double, forKey: Setting.size.rawValue) }
     @objc private func toggle(_ i: NSMenuItem) {
-        let key = i.representedObject as! String, v = !prefs.bool(forKey: key)
-        prefs.set(v, forKey: key)
-        switch key {
-        case "sound": sound.enabled = v
-        case "yarn": send("setYarn", v); placeGrip()
-        case "bones": send("setBones", v)
-        default: cursor.update(hidden: v && active)
+        let key = i.representedObject as! String
+        prefs.set(!prefs.bool(forKey: key), forKey: key)
+    }
+    @objc private func toggleLogin() { LoginItem.set(!LoginItem.enabled) }
+    @objc private func showSettings() { settings.show(canHideCursor: cursor.available) }
+
+    /// A setting changed, in the menu or in the window.
+    override func observeValue(forKeyPath key: String?, of object: Any?, change: [NSKeyValueChangeKey: Any]?, context: UnsafeMutableRawPointer?) {
+        guard let key, let setting = Setting(rawValue: key) else { return }
+        switch setting {
+        case .sound: sound.enabled = prefs.bool(forKey: key)
+        case .yarn: send("setYarn", prefs.bool(forKey: key)); placeGrip()
+        case .bones: send("setBones", prefs.bool(forKey: key))
+        case .hideCursor: cursor.update(hidden: prefs.bool(forKey: key) && active)
+        case .size: send("setSize", size); yarnBounds()
+        case .frameRate: unpark() // the next frame picks it up
         }
     }
+
     @objc private func toggleActive() {
         unpark()
         active.toggle()
@@ -317,11 +345,6 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             sound.silence(); cursor.update(hidden: false)
             send("release"); send("leave")
         }
-    }
-    @objc private func toggleLogin() {
-        do {
-            if SMAppService.mainApp.status == .enabled { try SMAppService.mainApp.unregister() } else { try SMAppService.mainApp.register() }
-        } catch { NSApp.activate(ignoringOtherApps: true); NSAlert(error: error).runModal() }
     }
     @objc private func quit() { NSApp.terminate(nil) }
 }

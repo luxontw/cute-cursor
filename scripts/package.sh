@@ -1,0 +1,32 @@
+#!/bin/bash
+# Makes a universal app (Apple silicon and Intel) in dist/: CuteCursor.dmg, CuteCursor.zip and SHA256SUMS.txt.
+# usage: bash scripts/package.sh
+#
+# Copyright (c) 2026 luxontw.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+VERSION="$(tr -d '[:space:]' < "$ROOT/VERSION")"
+DIST="$ROOT/dist"
+
+STAGE="$(mktemp -d)"
+trap 'rm -rf "$STAGE"' EXIT
+APP="$STAGE/Cute Cursor.app"
+
+bash "$ROOT/scripts/make-bundle.sh" "$APP" --arch arm64 --arch x86_64
+
+echo "== checking"
+codesign --verify --deep --strict "$APP"
+
+rm -rf "$DIST"
+mkdir -p "$DIST"
+echo "== zip"
+ditto -c -k --keepParent "$APP" "$DIST/CuteCursor.zip"
+echo "== dmg"
+ln -s /Applications "$STAGE/Applications"
+hdiutil create -quiet -volname "Cute Cursor $VERSION" -srcfolder "$STAGE" -fs HFS+ -format UDZO -ov "$DIST/CuteCursor.dmg"
+hdiutil verify -quiet "$DIST/CuteCursor.dmg"
+
+(cd "$DIST" && shasum -a 256 CuteCursor.dmg CuteCursor.zip > SHA256SUMS.txt)
+echo "✅ Cute Cursor $VERSION in $DIST:"
+ls -l "$DIST"

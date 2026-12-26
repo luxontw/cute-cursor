@@ -1,0 +1,46 @@
+/* English, also used for languages that have no folder here. Every key must also be in zh-Hant.lproj/Localizable.strings.
+   %@ is text, %ld a whole number. */
+
+/* Menu */
+"menu.hideCat" = "Send the Cat Away";
+"menu.showCat" = "Call the Cat Back";
+"menu.actions" = "Actions";
+"menu.settings" = "Settings…";
+"menu.closeWindow" = "Close Window";
+"menu.quit" = "Quit Cute Cursor";
+
+/* Actions */
+"action.walk" = "Walk";
+"action.run" = "Run";
+"action.left" = "Swat with Left Paw";
+"action.right" = "Swat with Right Paw";
+"action.both" = "Swat with Both Paws";
+"action.drag" = "Grab the Yarn Ball";
+"action.load" = "Loading";
+"action.roll" = "Roll Over";
+"action.meow" = "Meow";
+"action.purr" = "Purr";
+"action.dizzy" = "Get Dizzy";
+"action.sleep" = "Sleep";
+
+/* Settings: also used in the menu */
+"settings.title" = "Cute Cursor Settings";
+"settings.general" = "General";
+"settings.openAtLogin" = "Open at Login";
+"settings.sound" = "Sound";
+"settings.cat" = "Cat";
+"settings.size" = "Size";
+"settings.yarn" = "Yarn Ball";
+"settings.hideCursor" = "Hide the System Pointer";
+"settings.bones" = "Show Skeleton";
+"settings.performance" = "Performance";
+"settings.frameRate" = "Maximum Frame Rate";
+"settings.fps" = "%ld fps";
+"settings.frameRateNote" = "Lower rates use less power. The cat drops to 60 fps by itself when the pointer rests. Your display may limit the rate further.";
+"settings.version" = "Version %@";
+"settings.credit" = "Cat, animation and sounds by @luxontw";
+
+"size.small" = "Small";
+"size.standard" = "Standard";
+"size.large" = "Large";
+"size.extraLarge" = "Extra Large";

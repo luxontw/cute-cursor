@@ -52,8 +52,9 @@ final class Overlay {
         CGRect(x: r.minX - pane.frame.minX, y: pane.frame.maxY - r.maxY, width: r.width, height: r.height)
     }
 
-    /// Lets Core Animation play the cat, starting at the given frame.
-    func play(_ loop: Loop, from start: Int) {
+    /// Lets Core Animation play the cat, starting at the given frame. Rates below the loop's leave frames out.
+    func play(_ loop: Loop, from start: Int, rate: Int) {
+        let step = max(1, Int(Loop.rate) / rate), count = Loop.frames / step
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         for pane in panes {
@@ -63,11 +64,11 @@ final class Overlay {
             layer.contentsRect = loop.cells[start]
             let a = CAKeyframeAnimation(keyPath: "contentsRect")
             a.calculationMode = .discrete
-            a.values = (0..<Loop.frames).map { NSValue(rect: loop.cells[(start + $0) % Loop.frames]) }
-            a.keyTimes = (0...Loop.frames).map { NSNumber(value: Double($0) / Double(Loop.frames)) }
+            a.values = (0..<count).map { NSValue(rect: loop.cells[(start + $0 * step) % Loop.frames]) }
+            a.keyTimes = (0...count).map { NSNumber(value: Double($0) / Double(count)) }
             a.duration = Loop.duration
             a.repeatCount = .infinity
-            a.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 60, preferred: 60)
+            a.preferredFrameRateRange = CAFrameRateRange(minimum: Float(rate), maximum: Float(rate), preferred: Float(rate))
             layer.add(a, forKey: "loop")
         }
         CATransaction.commit()

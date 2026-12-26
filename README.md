@@ -10,15 +10,19 @@ English | [Chinese](README.zh-TW.md)
 > [!NOTE]
 > Requires macOS 14 or later, on Apple silicon or Intel.
 
-**Install**: [build the app from source](#building-from-source) and move `build/Cute Cursor.app` to the
-Applications folder.
+**Install**: run this in Terminal from the folder of this repository. It builds the app, installs it in the
+Applications folder and opens it.
 
-**Update**: quit the app, build it again and replace the old version in the Applications folder.
+```sh
+bash build.sh
+```
+
+**Update**: run the same command again.
 
 ## Uninstall
 
-Turn off "登入時自動開啟" (Open at Login) in the menu and choose "結束 Cute Cursor" (Quit), then delete
-`Cute Cursor.app` and `~/Library/Preferences/local.cute-cursor.cat.plist`.
+Turn off "Open at Login" in the settings and choose "Quit Cute Cursor", then delete `Cute Cursor.app` and
+`~/Library/Preferences/local.cute-cursor.cat.plist`.
 
 ## Usage
 
@@ -29,8 +33,10 @@ The cat follows the pointer across the whole desktop. Clicks still reach the win
 - Scroll to make the cat roll over
 - Move the pointer gently back and forth to make the cat purr, or shake it hard to make it dizzy
 - Leave the pointer still and the cat lies down to sleep
-- Click the cat in the menu bar to play an action, change the size, or turn the sound, the yarn ball and the
-  hidden system pointer on or off (the menu is in Traditional Chinese)
+- Open the app again to show its settings: Open at Login, frame rate, size, sound, yarn ball and more
+- Click the cat in the menu bar to play an action, send the cat away or call it back
+
+The app is in English and Traditional Chinese, and follows the system language.
 
 ## Development
 
@@ -40,14 +46,17 @@ The cat follows the pointer across the whole desktop. Clicks still reach the win
 ### Project structure
 
 ```text
-build.sh          Build and sign the universal app
-tools/            App icon and its generator, entitlements
+build.sh          Build, install and launch
+scripts/          Build the macOS app, make a disk image, generate the app icon
 Resources/
+  AppIcon/        App icon resources
+  Localization/   Interface text
   engine.js       Poses, rig, animations and behavior
   host.js         Main loop: intro, yarn ball, swat ripples, pointer dot
   sounds/         Sound effects
 Sources/
   App.swift       Entry point of the app, menu, input
+  Settings.swift  Settings window, open at login
   Engine.swift    Runs the JavaScript and paints each frame
   Overlay.swift   Click-through windows on every screen
   Rest.swift      Records the sleep loop and lets the system play it
@@ -62,12 +71,26 @@ Sources/
 bash build.sh
 ```
 
-Builds `build/Cute Cursor.app`.
+Installs the app to `/Applications/Cute Cursor.app` (or to `~/Applications` if `/Applications` isn't
+writable).
+
+```sh
+bash scripts/package.sh
+```
+
+Makes a universal app in `dist/`, as `CuteCursor.dmg` and `CuteCursor.zip`. The app is not
+notarized by Apple, so on another Mac run
+`xattr -dr com.apple.quarantine "/Applications/Cute Cursor.app"` once before opening it.
+
+### Adding a language
+
+Copy `Resources/Localization/en.lproj` to a folder for the new language, such as `ja.lproj`, and translate
+`Localizable.strings`. The build stops if a text is missing.
 
 ### Checking the drawing
 
 ```sh
-"build/Cute Cursor.app/Contents/MacOS/CuteCursor" --sheet out.png
+"/Applications/Cute Cursor.app/Contents/MacOS/CuteCursor" --sheet out.png
 ```
 
 Draws eight frames of every animation into one picture, without opening a window.
@@ -76,7 +99,7 @@ the C code. `--yaw` (degrees) and `--scale` change the direction and size of the
 
 ---
 <p align="center">
-  <img src="tools/icon.svg" alt="Cute Cursor icon" height="150">
+  <img src="Resources/AppIcon/AppIcon.png" alt="Cute Cursor icon" height="150">
   <br>
   A black cat that follows the pointer across your Mac's desktop.
 </p>

@@ -1,24 +1,33 @@
-#!/bin/zsh
-# Builds "build/Cute Cursor.app" (Apple silicon + Intel).
-set -e
-cd "${0:A:h}"
-APP="build/Cute Cursor.app"; TMP=build/tmp
-rm -rf "$APP" $TMP; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" $TMP
-pids=()
-for arch in arm64 x86_64; do
-  (for c in rig kernels; do xcrun clang -O3 -ffast-math -Wall -target $arch-apple-macos14.0 -c Sources/$c.c -o $TMP/$arch-$c.o || exit 1; done
-   
-   xcrun swiftc -O -swift-version 5 -target $arch-apple-macos14.0 -import-objc-header Sources/kernels.h Sources/*.swift $TMP/$arch-*.o -o $TMP/$arch) & pids+=$!
-done
-if [[ ! -f tools/AppIcon.icns || tools/icon.svg -nt tools/AppIcon.icns ]]; then
-  (xcrun swift tools/icon.swift tools/icon.svg $TMP/AppIcon.iconset && iconutil -c icns $TMP/AppIcon.iconset -o tools/AppIcon.icns) & pids+=$!
+#!/bin/bash
+# Cute Cursor: builds and installs the app, then starts it.
+# usage: bash build.sh (from this folder or by its full path; the folder can be anywhere)
+# The version is in VERSION; scripts/package.sh makes a universal disk image instead.
+set -euo pipefail
+
+SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+if ! xcrun --find swiftc >/dev/null 2>&1; then
+  echo "❌ Can't find the Swift compiler. Run xcode-select --install, then run this again."
+  exit 1
 fi
-for p in $pids; do wait $p; done
-lipo -create $TMP/arm64 $TMP/x86_64 -output "$APP/Contents/MacOS/CuteCursor"
-cp -R Resources/ "$APP/Contents/Resources/"
-cp tools/AppIcon.icns "$APP/Contents/Resources/"
-cp Info.plist "$APP/Contents/"
-# JavaScriptCore only compiles to machine code with the allow-jit entitlement (a third of the CPU load).
-codesign --force --sign - --options runtime --entitlements tools/entitlements.plist "$APP"
-rm -rf $TMP
-echo "Built $APP"
+
+if [ -w /Applications ]; then
+  DEST="/Applications"
+else
+  DEST="$HOME/Applications"
+  mkdir -p "$DEST"
+  echo "⚠️ No write access to /Applications; installing in ${DEST} instead"
+fi
+APP="$DEST/Cute Cursor.app"
+BUILD="$SRC/build/Cute Cursor.app"
+
+echo "== Cute Cursor $(tr -d '[:space:]' < "$SRC/VERSION")"
+bash "$SRC/scripts/make-bundle.sh" "$BUILD"
+
+if pkill -x CuteCursor 2>/dev/null; then
+  echo "stopped the running Cute Cursor"
+  sleep 1
+fi
+rm -rf "$APP"
+mv "$BUILD" "$APP"
+echo "✅ installed $APP"
+open "$APP"

@@ -92,6 +92,8 @@ var Host = (() => {
       if (op === 8) { buf[n++] = w; buf[n++] = this.lineCap === "round" ? 1 : 0; buf[n++] = this.lineJoin === "round" ? 1 : 0; }
     },
     clip() { room(1); buf[n++] = 9; },
+    // Shapes prepared by the native kernels: only their place and scale are recorded.
+    native(op) { room(4); buf[n++] = op; buf[n++] = this.a; buf[n++] = this.e; buf[n++] = this.f; },
   };
 
   // ---------- Yarn ball ----------
@@ -209,15 +211,25 @@ var Host = (() => {
       for (const J of A.tail) { a = Math.min(a, J.x); b = Math.max(b, J.x); c = Math.min(c, J.z * SE); d = Math.max(d, J.z * SE); }
       return [a - 8, c - 8, b + 8, d + 8];
     }
-    const key = () => [A.x, A.z, A.y, A.r, ...A.m, ...A.tail.map((k) => k.x + k.z * 3)].join();
-    return { b: A, bounds, push, step, carry, center, draw, area, key };
+    // True when anything visible changed since the last call.
+    const seen = new Float64Array(13 + 30);
+    function changed() {
+      let i = 0, d = false;
+      const see = (v) => { if (seen[i] !== v) { seen[i] = v; d = true; } i++; };
+      see(A.x); see(A.z); see(A.y); see(A.r);
+      for (const v of A.m) see(v);
+      for (const k of A.tail) { see(k.x); see(k.z); }
+      return d;
+    }
+    return { b: A, bounds, push, step, carry, center, draw, area, changed };
   })();
 
   // ---------- State ----------
   const BASE = 1.16; // base scale of the cat
   let cat = null, state = "idle", size = 1, reduced = false, screens = [[0, 0, 1440, 900]], home = [0, 0, 1440, 900], notify = () => {};
   let mouse = null, last = null, feet = null, attached = false, bones = false, yarnOn = true;
-  let loading = 0, dot = 0, front = false, demo = null, hold = null, drag = null, yarnKey = "";
+  let loading = 0, dot = 0, front = false, demo = null, hold = null, drag = null, yarnFresh = true, moving = false;
+  let naps = 0, napTime = 0; // which sleep this is, and how long it has lasted
   const ripples = [], intro = { t: 0, on: false, k: 0 };
   const scale = () => BASE * size;
   const introScale = () => Math.min(home[2] / 185, (home[3] - 220) / 138, 3.9);
@@ -227,7 +239,7 @@ var Host = (() => {
     notify = o.notify; size = o.size; reduced = o.reduced; home = o.home; screens = o.screens; ctx.dpr = o.dpr;
     cat = CatController.create({ x: home[0] + home[2] / 2 - 34, y: home[1] + home[3] * 0.54, scale: scale(), reducedMotion: reduced });
     cat.setBounds(o.width, o.height);
-    cat.on("state", (s) => { state = s.state; notify("state", s.state, s.prev, 0); });
+    cat.on("state", (s) => { state = s.state; if (state === "sleep") { naps++; napTime = 0; } notify("state", s.state, s.prev, 0); });
     cat.on("meow", (m) => notify("meow", "", "", m.loud));
     cat.on("hit", onHit);
     if (o.intro) { intro.on = true; cat.setLoading(true); cat.setScale(introScale()); } else attach();
@@ -412,15 +424,25 @@ var Host = (() => {
       });
     }
     if (yarnOn) {
-      const key = yarn.key(), z = !front && B.z * SE > g.y ? 4 : 2;
-      surface(2, yarn.area(), z, key === yarnKey ? null : yarn.draw);
-      yarnKey = key;
+      const z = !front && B.z * SE > g.y ? 4 : 2;
+      moving = yarn.changed();
+      surface(2, yarn.area(), z, moving || yarnFresh ? yarn.draw : null);
+      yarnFresh = false;
     }
     const s = g.scale, V = screenAt(g.x, g.y);
     surface(3, [g.x - 118 * s, g.y - 168 * s, g.x + 118 * s, g.y + 74 * s], 3, (c) =>
       CatRig.draw(c, g.pose, { x: g.x, y: g.y, scale: s, debug: bones, view: [V[0], V[1], V[0] + V[2], V[1] + V[3]] }));
     meta[0] = count;
-    return state === "sleep" && !held && Math.hypot(B.vx, B.vz) < 1 ? 1 : 0; // 1 = calm, may run at a lower rate
+    if (state === "sleep") napTime += dt;
+    // 1 = calm: from here on the picture repeats with the sleep clip, once all springs have settled.
+    return state === "sleep" && napTime > 1.5 && !moving && !ripples.length && !dot && !hold && !drag && !demo && !loading && !intro.on ? 1 : 0;
+  }
+  // Identifies a recorded sleep loop; the position within it in 1/60 s.
+  const restKey = () => [naps, last.x, last.y, last.scale, last.pose.root.yaw, bones, ctx.dpr].join();
+  const restFrame = () => napTime * 60;
+  // Catches up with a loop that was played without us.
+  function skip(k, now) {
+    for (let i = k; i > 0; i--) { last = cat.update(1 / 60, now - (i * 1000) / 60); napTime += 1 / 60; }
   }
   // One still of a clip, for the snapshot tool and the self test.
   function still(clip, t, yaw, k, x, y, w, h) {
@@ -431,15 +453,16 @@ var Host = (() => {
     meta[0] = count;
   }
 
+  if (!globalThis.CatNative) ctx.native = null;
   return {
-    init, frame, still, move, press, release, scroll, trigger, yarnDown, yarnUp,
+    init, frame, still, restKey, restFrame, skip, move, press, release, scroll, trigger, yarnDown, yarnUp,
     meow: (loud) => attached && cat.meow(loud),
     leave: () => cat.pointerLeave(),
     setSize(v) { size = v; if (!intro.on) cat.setScale(scale()); },
     setReduced(v) { reduced = v; cat.setReducedMotion(v); },
     setBones(v) { bones = v; },
-    setYarn(v) { if (!v) { endDemo(); if (hold) { hold = null; cat.drop(); } } yarnOn = v; yarnKey = ""; front = false; },
-    setScreens(w, h, list, main, dpr) { screens = list; home = main; ctx.dpr = dpr; yarnKey = ""; cat.setBounds(w, h); },
+    setYarn(v) { if (!v) { endDemo(); if (hold) { hold = null; cat.drop(); } } yarnOn = v; yarnFresh = true; moving = false; front = false; },
+    setScreens(w, h, list, main, dpr) { screens = list; home = main; ctx.dpr = dpr; yarnFresh = true; cat.setBounds(w, h); },
     yarnBounds: (x, y, w, h) => yarn.bounds(x, w, y, y + h, 1.15 * size),
     yarnBall() { const c = yarn.center(); return [c.x, c.y, yarn.b.r]; },
     clips: () => CatClips.names,

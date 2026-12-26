@@ -47,6 +47,32 @@ final class Overlay {
     func show() { panes.forEach { $0.window.orderFrontRegardless() } }
     func hide() { panes.forEach { $0.window.orderOut(nil) } }
 
+    // AppKit controls the root layer's orientation, so flip y here.
+    private func place(_ r: CGRect, in pane: Pane) -> CGRect {
+        CGRect(x: r.minX - pane.frame.minX, y: pane.frame.maxY - r.maxY, width: r.width, height: r.height)
+    }
+
+    /// Lets Core Animation play the cat, starting at the given frame.
+    func play(_ loop: Loop, from start: Int) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for pane in panes {
+            guard let layer = pane.layers[3], loop.rect.intersects(pane.frame) else { continue }
+            layer.contents = loop.surface
+            layer.frame = place(loop.rect, in: pane)
+            layer.contentsRect = loop.cells[start]
+            let a = CAKeyframeAnimation(keyPath: "contentsRect")
+            a.calculationMode = .discrete
+            a.values = (0..<Loop.frames).map { NSValue(rect: loop.cells[(start + $0) % Loop.frames]) }
+            a.keyTimes = (0...Loop.frames).map { NSNumber(value: Double($0) / Double(Loop.frames)) }
+            a.duration = Loop.duration
+            a.repeatCount = .infinity
+            a.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 60, preferred: 60)
+            layer.add(a, forKey: "loop")
+        }
+        CATransaction.commit()
+    }
+
     func present(_ surfaces: [Surface], dpr: CGFloat) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -64,12 +90,14 @@ final class Overlay {
                 }()
                 layer.isHidden = !on
                 guard on else { continue }
+                if layer.animation(forKey: "loop") != nil {
+                    layer.removeAnimation(forKey: "loop")
+                    layer.contentsRect = CGRect(x: 0, y: 0, width: 1, height: 1)
+                }
                 layer.contentsScale = dpr
                 layer.contents = pictures[s.id]
                 layer.zPosition = s.z
-                // AppKit controls the root layer's orientation, so flip y here.
-                layer.frame = CGRect(x: s.rect.minX - pane.frame.minX, y: pane.frame.maxY - s.rect.maxY,
-                                     width: s.rect.width, height: s.rect.height)
+                layer.frame = place(s.rect, in: pane)
             }
         }
         CATransaction.commit()

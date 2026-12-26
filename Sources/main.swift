@@ -2,17 +2,22 @@ import AppKit
 
 guard let engine = Engine() else { fatalError("Cat engine could not be loaded") }
 
-/// `CuteCursor --sheet out.png` renders eight frames of every clip, without opening any window.
+/// `CuteCursor --sheet out.png [--yaw degrees] [--scale n]` renders eight frames of every clip, without opening any window.
+/// With `--reference` the original JavaScript draws instead of the native kernels, for comparison.
+func option(_ name: String, _ fallback: Double) -> Double {
+    guard let i = CommandLine.arguments.firstIndex(of: name), CommandLine.arguments.count > i + 1 else { return fallback }
+    return Double(CommandLine.arguments[i + 1]) ?? fallback
+}
 if let i = CommandLine.arguments.firstIndex(of: "--sheet"), CommandLine.arguments.count > i + 1 {
-    let names = engine.call("clips")!.toArray() as! [String], cell = 150.0, cols = 8
-    let g = CGContext(data: nil, width: Int(cell) * cols * 2, height: Int(cell) * names.count * 2, bitsPerComponent: 8, bytesPerRow: 0,
+    let names = engine.call("clips")!.toArray() as! [String], scale = option("--scale", 1), yaw = option("--yaw", -45) * .pi / 180, cell = 150 * scale, cols = 8
+    let g = CGContext(data: nil, width: Int(cell * 2) * cols, height: Int(cell * 2) * names.count, bitsPerComponent: 8, bytesPerRow: 0,
                       space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
     g.setFillColor(CGColor(srgbRed: 0.918, green: 0.918, blue: 0.918, alpha: 1))
     g.fill(CGRect(x: 0, y: 0, width: g.width, height: g.height))
     var paint = 0.0
     for (row, name) in names.enumerated() {
         for col in 0..<cols {
-            engine.call("still", name, Double(col) / Double(cols), -Double.pi / 4, 1, cell / 2, cell * 0.8, cell - 1, cell - 1)
+            engine.call("still", name, Double(col) / Double(cols), yaw, scale, cell / 2, cell * 0.8, cell - 1, cell - 1)
             let t = ProcessInfo.processInfo.systemUptime
             _ = engine.paint()
             let image = engine.image(3)!

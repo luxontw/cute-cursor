@@ -50,6 +50,8 @@ Sources/
   App.swift       Entry point of the app, menu, input
   Engine.swift    Runs the JavaScript and paints each frame
   Overlay.swift   Click-through windows on every screen
+  Rest.swift      Records the sleep loop and lets the system play it
+  kernels.c       Outline, rim lines, shadow and fill in C
   Sound.swift     Sound effects
 ```
 
@@ -68,6 +70,8 @@ Builds `build/Cute Cursor.app`.
 ```
 
 Draws eight frames of every animation into one picture, without opening a window.
+Add `--reference` to draw with the original JavaScript instead, and compare the two pictures after changing
+the C code. `--yaw` (degrees) and `--scale` change the direction and size of the cat.
 
 ---
 <p align="center">

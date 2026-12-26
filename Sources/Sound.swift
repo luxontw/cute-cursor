@@ -109,6 +109,8 @@ final class Sound {
         if state == "sleep" { sleepSince = ProcessInfo.processInfo.systemUptime }
     }
 
+    var fading: Bool { loops.values.contains { $0.gain != $0.target } }
+
     func tick(_ state: String, dt: Double) {
         loop("purr", state == "purr360", rate: rate, fadeIn: 0.35, fadeOut: 0.6)
         loop("roll", state == "roll", fadeIn: 0.08, fadeOut: 0.12)
@@ -122,7 +124,7 @@ final class Sound {
         }
         idle += dt
         if !playing.isEmpty { idle = 0 }
-        if idle > 20, engine.isRunning { engine.pause() }
+        if idle > 3, engine.isRunning { engine.pause() }
     }
 
     func silence() {

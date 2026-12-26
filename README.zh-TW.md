@@ -48,6 +48,8 @@ Sources/
   App.swift       App 主體、選單、輸入
   Engine.swift    執行 JavaScript 並繪製每一幀
   Overlay.swift   每個螢幕上可穿透點擊的視窗
+  Rest.swift      錄製睡覺循環，交給系統播放
+  kernels.c       以 C 實作的輪廓、細線、陰影與填色
   Sound.swift     音效
 ```
 
@@ -66,6 +68,8 @@ bash build.sh
 ```
 
 不開啟視窗，把每個動作的八個影格畫成一張圖。
+加上 `--reference` 會改用原始 JavaScript 繪製，修改 C 程式後請比對兩張圖；
+`--yaw`（角度）和 `--scale` 可以改變貓咪的方向與大小。
 
 ---
 <p align="center">

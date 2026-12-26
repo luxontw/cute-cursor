@@ -6,7 +6,8 @@ APP="build/Cute Cursor.app"; TMP=build/tmp
 rm -rf "$APP" $TMP; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" $TMP
 pids=()
 for arch in arm64 x86_64; do
-  xcrun swiftc -O -swift-version 5 -target $arch-apple-macos14.0 Sources/*.swift -o $TMP/$arch & pids+=$!
+  (xcrun clang -O3 -ffast-math -Wall -target $arch-apple-macos14.0 -c Sources/kernels.c -o $TMP/$arch.o &&
+   xcrun swiftc -O -swift-version 5 -target $arch-apple-macos14.0 -import-objc-header Sources/kernels.h Sources/*.swift $TMP/$arch.o -o $TMP/$arch) & pids+=$!
 done
 if [[ ! -f tools/AppIcon.icns || tools/icon.svg -nt tools/AppIcon.icns ]]; then
   (xcrun swift tools/icon.swift tools/icon.svg $TMP/AppIcon.iconset && iconutil -c icns $TMP/AppIcon.iconset -o tools/AppIcon.icns) & pids+=$!

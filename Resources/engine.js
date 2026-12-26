@@ -427,7 +427,9 @@
         );
       }
       const IA = 150,
-        UA = Float64Array,
+        // With the native kernels (Sources/kernels.c) the first 24 arrays live in shared memory, in this order.
+        native = JA.CatNative || null,
+        UA = native ? function (k) { return k === IA && native.at < 24 ? native.pool.subarray(native.at * IA, ++native.at * IA) : new Float64Array(k); } : Float64Array,
         mA = new UA(IA),
         lq = new UA(IA),
         xq = new UA(IA),
@@ -451,7 +453,7 @@
         l = new UA(IA),
         Y = new UA(IA),
         s = new UA(IA),
-        o = new Uint8Array(IA),
+        o = new UA(IA),
         n = 48,
         q = new UA(n),
         V = new UA(n);
@@ -1875,6 +1877,14 @@
           K([r.head, r.earR.base, r.earR.tip], "#5fd38d"),
           K([r.pelvis, r.spine, r.chest, r.neck, r.head], "#EAB73C"));
       }
+      function share(e, r, y, F, K, A) {
+        const p = native.params, b = y._;
+        let i = 0;
+        for (const v of [Z, F, K, r.root.y, r.root.roll, y.pelvis.y, b.up, b.chestAt, 0, 0, 0, 0, iq.earMelt, tq(r.shadow.alpha, 0, 1) * 0.16, r.shadow.scale == null ? 1 : r.shadow.scale, r.root.x, r.root.z, A ? 1 : 0, QA.length]) p[i++] = v;
+        const l = y.earL.tip, h = y.earR.tip;
+        ((p[8] = l.x), (p[9] = l.z * B - l.y * $), (p[10] = h.x), (p[11] = h.z * B - h.y * $));
+        for (const q of QA) ((p[i++] = q.part), (p[i++] = q.a), (p[i++] = q.b), (p[i++] = q.rim));
+      }
       function uV(e, r, y) {
         const F = y || {},
           K = F.scale || 1;
@@ -1886,25 +1896,28 @@
         }
         const i = A > 3,
           h = i ? 1 : 2,
-          g = fA(r);
+          g = fA(r),
+          N = native && e.native;
         return (
           fq(g, r, !1),
           e.save(),
           e.translate(F.x || 0, F.y || 0),
           e.scale(K, K),
-          F.shadow !== !1 && Aq(e, r, i),
+          F.shadow !== !1 && (N ? tq(r.shadow.alpha, 0, 1) * 0.16 > 0.002 && (share(e, r, g, h, A, i), native.shadow(), e.native(12)) : Aq(e, r, i)),
           F.fx !== !1 && qV(e, r, { layer: "back" }, g),
           i && fq(g, r, !0),
-          bq(h),
+          N
+            ? (share(e, r, g, h, A, i), native.body(), e.native(13))
+            : (bq(h),
           bA(A, h, g, r),
           F.outline !== !1 && ((e.fillStyle = Uq.sticker), Xq(e, Pq(YA, OA.outline, 6)), e.fill()),
           (e.fillStyle = jA.fur),
           Xq(e, Pq(YA, 0, 1)),
-          e.fill(),
+          e.fill()),
           iq.paint && (e.save(), e.clip(), iq.paint(e, g, r, gq, { hi: i, coat: jA }), e.restore(), Xq(e, Pq(YA, 0, 1))),
           jA.stripe && (e.save(), e.clip(), sV(e, g, r, i), e.restore()),
           DV(e, g, r, A / 1, i),
-          F.rim !== !1 && zq(e, A, g),
+          F.rim !== !1 && (N ? e.native(14) : zq(e, A, g)),
           F.fx !== !1 &&
             qV(
               e,

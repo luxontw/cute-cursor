@@ -16,6 +16,8 @@ struct Surface {
 private final class Canvas {
     let width: Int, height: Int
     private let buffers: [(IOSurface, CGContext)]
+    /// Pixels painted last time in each buffer, x0 y0 x1 y1: only these need clearing.
+    private var dirty = [[Int32]](repeating: [0, 0, 0, 0], count: 3)
     private var turn = 0
 
     init?(width: Int, height: Int, space: CGColorSpace) {
@@ -31,17 +33,20 @@ private final class Canvas {
         if buffers.count < 3 { return nil }
     }
 
-    func paint(_ body: (CGContext) -> Void) -> IOSurface {
+    func paint(_ body: (CGContext, UnsafeMutablePointer<Int32>) -> Void) -> IOSurface {
         turn = (turn + 1) % 3
         let (s, g) = buffers[turn]
         s.lock(options: [], seed: nil)
-        g.clear(CGRect(x: 0, y: 0, width: width, height: height))
-        body(g)
+        let old = dirty[turn].map(Int.init)
+        for y in stride(from: old[1], to: old[3], by: 1) { memset(s.baseAddress + y * s.bytesPerRow + old[0] * 4, 0, max(0, old[2] - old[0]) * 4) }
+        dirty[turn] = [Int32(width), Int32(height), 0, 0]
+        dirty[turn].withUnsafeMutableBufferPointer { body(g, $0.baseAddress!) }
         g.flush()
         s.unlock(options: [], seed: nil)
         return s
     }
     var image: CGImage? { buffers[turn].1.makeImage() }
+    var painted: [Int] { dirty[turn].map(Int.init) }
 }
 
 /// Runs the cat's JavaScript engine and paints its command buffer with Core Graphics.
@@ -51,12 +56,14 @@ final class Engine {
     private let frameFn: JSValue
     private let metaValue: JSValue
     private var canvases: [Int: Canvas] = [:]
-    private let space = CGColorSpace(name: CGColorSpace.sRGB)!
+    let space = CGColorSpace(name: CGColorSpace.sRGB)!
+    private let rim = CGColor(srgbRed: 65 / 255, green: 65 / 255, blue: 65 / 255, alpha: 1)
     var dpr: CGFloat = 2
 
     init?() {
         guard let js = JSContext() else { return nil }
         js.exceptionHandler = { _, e in NSLog("CuteCursor JS: %@", e?.toString() ?? "?") }
+        if !CommandLine.arguments.contains("--reference") { Self.addKernels(to: js) }
         for name in ["engine", "host"] {
             guard let url = Bundle.main.url(forResource: name, withExtension: "js"),
                   let source = try? String(contentsOf: url, encoding: .utf8) else { return nil }
@@ -69,6 +76,21 @@ final class Engine {
         self.host = host
         frameFn = frame
         metaValue = meta
+    }
+
+    /// Gives the rig native versions of its hot loops, working on shared memory.
+    private static func addKernels(to js: JSContext) {
+        let ctx = js.jsGlobalContextRef
+        guard let array = JSObjectMakeTypedArrayWithBytesNoCopy(ctx, kJSTypedArrayTypeFloat64Array, cat_pool(), Int(CAT_POOL) * 8, nil, nil, nil),
+              let pool = JSValue(jsValueRef: array, in: js), let native = JSValue(newObjectIn: js) else { return }
+        let shadow = JSObjectMakeFunctionWithCallback(ctx, nil) { ctx, _, _, _, _, _ in cat_shadow_prepare(); return JSValueMakeUndefined(ctx) }
+        let body = JSObjectMakeFunctionWithCallback(ctx, nil) { ctx, _, _, _, _, _ in cat_body_prepare(); return JSValueMakeUndefined(ctx) }
+        native.setValue(pool, forProperty: "pool")
+        native.setValue(pool.invokeMethod("subarray", withArguments: [24 * 150]), forProperty: "params")
+        native.setValue(0, forProperty: "at")
+        native.setValue(JSValue(jsValueRef: shadow, in: js), forProperty: "shadow")
+        native.setValue(JSValue(jsValueRef: body, in: js), forProperty: "body")
+        js.setObject(native, forKeyedSubscript: "CatNative" as NSString)
     }
 
     @discardableResult
@@ -100,13 +122,15 @@ final class Engine {
         let w = Int((rect.width * dpr).rounded(.up)), h = Int((rect.height * dpr).rounded(.up))
         guard w > 0, h > 0, w < 8192, h < 8192 else { return nil }
         if canvases[id]?.width != w || canvases[id]?.height != h { canvases[id] = Canvas(width: w, height: h, space: space) }
-        return canvases[id]?.paint { run(p, start, end, on: $0, height: h, rect: rect) }
+        return canvases[id]?.paint { run(p, start, end, on: $0, dirty: $1, height: h, rect: rect) }
     }
 
     /// The last picture of a surface, for the snapshot tool.
     func image(_ id: Int) -> CGImage? { canvases[id]?.image }
+    /// The pixels it covers: x0 y0 x1 y1.
+    func painted(_ id: Int) -> [Int] { canvases[id]?.painted ?? [0, 0, 0, 0] }
 
-    private func run(_ p: UnsafePointer<Float>, _ start: Int, _ end: Int, on g: CGContext, height h: Int, rect: CGRect) {
+    private func run(_ p: UnsafePointer<Float>, _ start: Int, _ end: Int, on g: CGContext, dirty: UnsafeMutablePointer<Int32>, height h: Int, rect: CGRect) {
         g.saveGState()
         g.translateBy(x: 0, y: CGFloat(h))
         g.scaleBy(x: dpr, y: -dpr)
@@ -118,6 +142,12 @@ final class Engine {
         func color(_ o: Int) -> CGColor {
             CGColor(colorSpace: space, components: [CGFloat(p[i + o]), CGFloat(p[i + o + 1]), CGFloat(p[i + o + 2]), CGFloat(p[i + o + 3])])!
         }
+        func touch(_ r: CGRect, _ pad: CGFloat) {
+            guard !r.isNull else { return }
+            func at(_ v: CGFloat, _ most: Int) -> Int32 { Int32(min(max(v * dpr, 0), CGFloat(most))) }
+            dirty[0] = min(dirty[0], at(r.minX - rect.minX - pad, g.width)); dirty[1] = min(dirty[1], at(r.minY - rect.minY - pad, g.height))
+            dirty[2] = max(dirty[2], at(r.maxX - rect.minX + pad + 1, g.width)); dirty[3] = max(dirty[3], at(r.maxY - rect.minY + pad + 1, g.height))
+        }
         while i < end {
             switch Int(p[i]) {
             case 1: path.move(to: pt(1)); i += 3
@@ -127,8 +157,10 @@ final class Engine {
             case 5: path.closeSubpath(); i += 1
             case 6: path = CGMutablePath(); i += 1
             case 7:
+                touch(path.boundingBoxOfPath, 1)
                 g.setFillColor(color(1)); g.addPath(path); g.fillPath(); i += 5
             case 8:
+                touch(path.boundingBoxOfPath, CGFloat(p[i + 5]) + 1)
                 g.setStrokeColor(color(1))
                 g.setLineWidth(CGFloat(p[i + 5]))
                 g.setLineCap(p[i + 6] == 1 ? .round : .butt)
@@ -137,6 +169,18 @@ final class Engine {
             case 9:
                 if path.isEmpty { g.clip(to: .zero) } else { g.addPath(path); g.clip() }
                 i += 1
+            case 12, 13, 14:
+                let s = Double(p[i + 1])
+                var t = CatTarget(px: g.data!.assumingMemoryBound(to: UInt8.self), w: Int32(g.width), h: Int32(g.height), stride: g.bytesPerRow,
+                                  scale: s * dpr, tx: (Double(p[i + 2]) - rect.minX) * dpr, ty: (Double(p[i + 3]) - rect.minY) * dpr, dirty: dirty)
+                switch Int(p[i]) {
+                case 12: cat_shadow_draw(&t)
+                case 13: cat_body_draw(&t)
+                default: // back to points: Core Graphics applies the pixel scale itself
+                    t.scale = s; t.tx = Double(p[i + 2]); t.ty = Double(p[i + 3])
+                    g.setFillColor(rim); cat_rim_draw(g, &t)
+                }
+                i += 4
             case 10: g.saveGState(); depth += 1; i += 1
             case 11: if depth > 0 { g.restoreGState(); depth -= 1 }; i += 1
             default: NSLog("CuteCursor: bad draw command"); i = end

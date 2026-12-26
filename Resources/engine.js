@@ -427,9 +427,8 @@
         );
       }
       const IA = 150,
-        // With the native kernels (Sources/kernels.c) the first 24 arrays live in shared memory, in this order.
-        native = JA.CatNative || null,
-        UA = native ? function (k) { return k === IA && native.at < 24 ? native.pool.subarray(native.at * IA, ++native.at * IA) : new Float64Array(k); } : Float64Array,
+        native = JA.CatNative || null, // the same rig in C (Sources/rig.c, kernels.c), for the black cat
+        UA = Float64Array,
         mA = new UA(IA),
         lq = new UA(IA),
         xq = new UA(IA),
@@ -1877,13 +1876,34 @@
           K([r.head, r.earR.base, r.earR.tip], "#5fd38d"),
           K([r.pelvis, r.spine, r.chest, r.neck, r.head], "#EAB73C"));
       }
-      function share(e, r, y, F, K, A) {
-        const p = native.params, b = y._;
+      // Hands the pose to the native rig, in the order of CatPose (Sources/kernels.h).
+      function send(r, A) {
+        const p = native.pose;
         let i = 0;
-        for (const v of [Z, F, K, r.root.y, r.root.roll, y.pelvis.y, b.up, b.chestAt, 0, 0, 0, 0, iq.earMelt, tq(r.shadow.alpha, 0, 1) * 0.16, r.shadow.scale == null ? 1 : r.shadow.scale, r.root.x, r.root.z, A ? 1 : 0, QA.length]) p[i++] = v;
-        const l = y.earL.tip, h = y.earR.tip;
-        ((p[8] = l.x), (p[9] = l.z * B - l.y * $), (p[10] = h.x), (p[11] = h.z * B - h.y * $));
-        for (const q of QA) ((p[i++] = q.part), (p[i++] = q.a), (p[i++] = q.b), (p[i++] = q.rim));
+        const a = r.root, b = r.pelvis, c = r.chest, d = r.head, t = r.tail, y = r.eyes;
+        ((p[0] = a.x), (p[1] = a.y), (p[2] = a.z), (p[3] = a.yaw), (p[4] = a.pitch), (p[5] = a.roll), (p[6] = a.pivotY || 0), (p[7] = a.squash == null ? 1 : a.squash));
+        ((p[8] = b.x), (p[9] = b.y), (p[10] = b.z), (p[11] = b.roll || 0), (p[12] = c.x), (p[13] = c.y), (p[14] = c.z), (p[15] = c.roll || 0));
+        ((p[16] = d.x), (p[17] = d.y), (p[18] = d.z), (p[19] = d.yaw), (p[20] = d.pitch), (p[21] = d.roll));
+        ((p[22] = r.earL.pitch || 0), (p[23] = r.earL.splay || 0), (p[24] = r.earR.pitch || 0), (p[25] = r.earR.splay || 0), (i = 26));
+        for (const l of [r.legFL, r.legFR, r.legBL, r.legBR]) ((p[i++] = l.x), (p[i++] = l.y), (p[i++] = l.z), (p[i++] = l.curl || 0));
+        ((p[42] = t.lift), (p[43] = t.side), (p[44] = t.curlUp || 0), (p[45] = t.curlSide || 0), (p[46] = t.wave || 0), (p[47] = t.phase || 0), (p[48] = t.ground == null ? 1 : t.ground));
+        ((p[49] = y.open), (p[50] = y.lookX || 0), (p[51] = y.lookY || 0), (p[52] = y.happy || 0), (p[53] = y.dizzy || 0), (p[54] = y.phase || 0));
+        ((p[55] = (r.mouth && r.mouth.open) || 0), (p[56] = r.spinner.alpha || 0), (p[57] = r.spinner.phase || 0));
+        ((p[58] = r.shadow.alpha), (p[59] = r.shadow.scale == null ? 1 : r.shadow.scale), (p[60] = A));
+        native.rig();
+      }
+      // uV with the native rig: the skeleton is only needed here for effects and for showing the bones.
+      function nativeDraw(e, r, F, K, A) {
+        const f = r.fx || {},
+          on = F.fx !== !1 && Math.max(f.zzz || 0, f.hearts || 0, f.stars || 0, f.impactL || 0, f.impactR || 0, f.purr || 0, f.meow || 0) > 0.01,
+          x = F.x || 0,
+          y = F.y || 0,
+          g = on || F.debug ? fA(r) : null;
+        (send(r, A), e.save(), e.translate(x, y), e.scale(K, K), e.native(12), on && qV(e, r, { layer: "back" }, g), e.native(13), e.native(15), e.native(14));
+        (on && qV(e, r, { layer: "front", view: F.view && [(F.view[0] - x) / K, (F.view[1] - y) / K, (F.view[2] - x) / K, (F.view[3] - y) / K] }, g),
+          F.debug && xV(e, g, K),
+          e.restore());
+        return g;
       }
       function uV(e, r, y) {
         const F = y || {},
@@ -1894,30 +1914,28 @@
           const E = e.getTransform();
           A *= uA(E.a, E.b) || 1;
         }
+        if (native && e.native && jA === QV.black) return nativeDraw(e, r, F, K, A);
         const i = A > 3,
           h = i ? 1 : 2,
-          g = fA(r),
-          N = native && e.native;
+          g = fA(r);
         return (
           fq(g, r, !1),
           e.save(),
           e.translate(F.x || 0, F.y || 0),
           e.scale(K, K),
-          F.shadow !== !1 && (N ? tq(r.shadow.alpha, 0, 1) * 0.16 > 0.002 && (share(e, r, g, h, A, i), native.shadow(), e.native(12)) : Aq(e, r, i)),
+          F.shadow !== !1 && Aq(e, r, i),
           F.fx !== !1 && qV(e, r, { layer: "back" }, g),
           i && fq(g, r, !0),
-          N
-            ? (share(e, r, g, h, A, i), native.body(), e.native(13))
-            : (bq(h),
+          bq(h),
           bA(A, h, g, r),
           F.outline !== !1 && ((e.fillStyle = Uq.sticker), Xq(e, Pq(YA, OA.outline, 6)), e.fill()),
           (e.fillStyle = jA.fur),
           Xq(e, Pq(YA, 0, 1)),
-          e.fill()),
+          e.fill(),
           iq.paint && (e.save(), e.clip(), iq.paint(e, g, r, gq, { hi: i, coat: jA }), e.restore(), Xq(e, Pq(YA, 0, 1))),
           jA.stripe && (e.save(), e.clip(), sV(e, g, r, i), e.restore()),
           DV(e, g, r, A / 1, i),
-          F.rim !== !1 && (N ? e.native(14) : zq(e, A, g)),
+          F.rim !== !1 && zq(e, A, g),
           F.fx !== !1 &&
             qV(
               e,

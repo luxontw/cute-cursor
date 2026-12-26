@@ -49,6 +49,7 @@ Sources/
   Engine.swift    執行 JavaScript 並繪製每一幀
   Overlay.swift   每個螢幕上可穿透點擊的視窗
   Rest.swift      錄製睡覺循環，交給系統播放
+  rig.c           以 C 實作的骨架、身形與臉部
   kernels.c       以 C 實作的輪廓、細線、陰影與填色
   Sound.swift     音效
 ```

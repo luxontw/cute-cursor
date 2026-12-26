@@ -1,42 +1,11 @@
 // Port of the rig's distance field, contour, rim and shadow code (engine.js: Aq, kA, zA, _q, Lq, bA, Pq, zq, hq)
 // plus two small rasterizers with exact area coverage. Names follow the meaning, comments give the original.
-#include "kernels.h"
-#include <math.h>
+#include "rig.h"
 #include <stdlib.h>
 #include <string.h>
 
-enum { MAXE = 150, DIRS = 48, PARTS = 9, BODY = 0, TAIL = 5, SKULL = 6, EARL = 7, EARR = 8 };
+enum { DIRS = 48 };
 #define PAD 7.0
-#define SE 0.374606593415912  // sin 22°
-static double pool[CAT_POOL];
-#define ARR(i) (pool + (i) * MAXE)
-#define ex ARR(0)   // mA centre x
-#define ey ARR(1)   // lq centre y
-#define ed ARR(2)   // xq depth
-#define elev ARR(3) // Mq height
-#define reach2 ARR(4)
-#define mean ARR(5)
-#define sxx ARR(6)
-#define sxy ARR(7)
-#define syy ARR(8)
-#define ixx ARR(11)
-#define ixy ARR(12)
-#define iyy ARR(13)
-#define slx ARR(14)
-#define sly ARR(15)
-#define thick ARR(16)
-#define gx ARR(17)  // ground ellipse, for the shadow
-#define gz ARR(18)
-#define gxx ARR(19)
-#define gxz ARR(20)
-#define gzz ARR(21)
-#define gmin ARR(22)
-#define part_of ARR(23)
-#define P ARR(24)
-enum { pZ, pStep, pScale, pRootY, pRoll, pPelvisY, pUp, pChestAt, pLx, pLy, pRx, pRy, pMelt, pAlpha, pShrink, pRootX, pRootZ, pHi, pQA, pList };
-typedef struct { int part, a, b, rim; } Chain;
-
-double *cat_pool(void) { return pool; }
 
 static double dc[DIRS], ds[DIRS];
 static void tables(void) {
@@ -44,36 +13,30 @@ static void tables(void) {
     for (int i = 0; i < DIRS; i++) { dc[i] = cos(i * 2 * M_PI / DIRS); ds[i] = sin(i * 2 * M_PI / DIRS); }
     dc[0] = 1;
 }
-static inline double clampd(double v, double a, double b) { return v < a ? a : v > b ? b : v; }
-static inline double smooth(double v, double a, double b) { v = clampd((v - a) / (b - a), 0, 1); return v * v * (3 - 2 * v); }
-static inline int imax(int a, int b) { return a > b ? a : b; }
-static inline int imin(int a, int b) { return a < b ? a : b; }
-static int chains(Chain *q) {
-    int n = (int)P[pQA];
-    for (int i = 0; i < n; i++) { const double *s = P + pList + i * 4; q[i] = (Chain){ (int)s[0], (int)s[1], (int)s[2], (int)s[3] }; }
-    return n;
-}
-
 typedef float f4 __attribute__((ext_vector_type(4)));
 typedef int i4 __attribute__((ext_vector_type(4)));
 static inline f4 sel(i4 m, f4 a, f4 b) { return (f4)(((i4)a & m) | ((i4)b & ~m)); }
 static inline f4 load(const float *p) { f4 v; memcpy(&v, p, 16); return v; }
 static inline void store(float *p, f4 v) { memcpy(p, &v, 16); }
-#define ANY(m) ({ i4 _m = (m); (_m.x | _m.y | _m.z | _m.w) != 0; })
+#define ANY(m) (__builtin_reduce_min(m) != 0) // of a comparison, whose lanes are 0 or -1
+#define MAX4(a, b) __builtin_elementwise_max(a, b)
+#define MIN4(a, b) __builtin_elementwise_min(a, b)
 
 // ---------- Shadow ----------
 enum { SD = 12, SUB = 4 };
-static struct { int n, layers; Chain q[32]; float x[MAXE][SD], z[MAXE][SD], c[MAXE][SD], lim[MAXE][SD]; double min[MAXE], grow[MAXE], alpha; } sh;
+static struct { int n, layers; Chain q[16]; float x[MAXE][SD], z[MAXE][SD], c[MAXE][SD], lim[MAXE][SD]; double min[MAXE], grow[MAXE], alpha; } sh;
 static float sdc[SD], sds[SD];
 
 void cat_shadow_prepare(void) {
     tables();
-    int Z = (int)P[pZ];
-    sh.n = chains(sh.q);
-    sh.layers = P[pHi] ? 11 : 8;
+    int Z = rig.n;
+    sh.layers = 0;
+    if (rig.shadow <= 0.002) return;
+    sh.n = rig.chains; memcpy(sh.q, rig.chain, sizeof rig.chain);
+    sh.layers = rig.hi ? 11 : 8;
     for (int d = 0; d < SD; d++) { sdc[d] = (float)dc[d * 4]; sds[d] = (float)ds[d * 4]; }
-    sh.alpha = 1 - pow(1 - P[pAlpha], 1.0 / sh.layers);
-    double k = P[pShrink], x0 = P[pRootX], z0 = P[pRootZ];
+    sh.alpha = 1 - pow(1 - rig.shadow, 1.0 / sh.layers);
+    double k = rig.shadowScale, x0 = rig.rootX, z0 = rig.rootZ;
     for (int e = 0; e < Z; e++) {
         double G = x0 + (gx[e] - x0) * k, m = z0 + (gz[e] - z0) * k, W = gxx[e] * k * k, T = gxz[e] * k * k, V = gzz[e] * k * k;
         for (int d = 0; d < SD; d++) {
@@ -86,36 +49,60 @@ void cat_shadow_prepare(void) {
 }
 
 enum { MAXROWS = 2048, MAXSPAN = 48 };
-static float spanL[MAXROWS * SUB][MAXSPAN], spanR[MAXROWS * SUB][MAXSPAN];
+// Each row's first span lies in firstL, firstR (empty: 1e9, -1e9), so that four rows can be merged at once; the rare others follow in spanL, spanR.
+static float firstL[MAXROWS * SUB + 8], firstR[MAXROWS * SUB + 8], spanL[MAXROWS * SUB][MAXSPAN], spanR[MAXROWS * SUB][MAXSPAN];
 static uint8_t spans[MAXROWS * SUB];
 
-static void polygon(const float *px, const float *py, int rows, int *top, int *bottom) {
-    float lo = 1e9f, hi = -1e9f;
-    int at[SD]; // first row whose centre is at or below each corner
-    for (int i = 0; i < SD; i++) { if (py[i] < lo) lo = py[i]; if (py[i] > hi) hi = py[i]; at[i] = (int)ceilf(py[i] * SUB - 0.5f); }
-    int r0 = imax(0, (int)ceilf(lo * SUB - 0.5f)), r1 = imin(rows, (int)ceilf(hi * SUB - 0.5f));
-    if (r0 >= r1) return;
-    static float L[MAXROWS * SUB + 8], R[MAXROWS * SUB + 8];
-    for (int r = r0; r < r1; r += 4) { store(L + r, 1e9f); store(R + r, -1e9f); }
+static float rowL[MAXROWS * SUB + 8], rowR[MAXROWS * SUB + 8];
+static void side(const float *px, const float *py, const int *at, int i, int turn, float *out, int r1) {
     const f4 lane = { 0, 1, 2, 3 };
-    for (int i = 0; i < SD; i++) {
-        int j = i + 1 == SD ? 0 : i + 1, down = at[j] > at[i], a = down ? at[i] : at[j], b = down ? at[j] : at[i];
-        a = imax(r0, a); b = imin(r1, b);
-        if (a >= b) continue;
-        float k = (px[j] - px[i]) / (py[j] - py[i]), x = px[i] + ((a + 0.5f) / SUB - py[i]) * k;
-        k /= SUB;
-        f4 v = x + lane * k, step = 4 * k;
-        int q = a;
-        for (; q + 4 <= b; q += 4, v += step) { f4 l = load(L + q), m = load(R + q); store(L + q, sel(v < l, v, l)); store(R + q, sel(v > m, v, m)); }
-        for (int e = 0; q < b; q++, e++) { float w = v[e]; if (w < L[q]) L[q] = w; if (w > R[q]) R[q] = w; }
+    for (int n = 0; n < SD / 2; n++) {
+        int j = (i + turn) % SD, a = imax(0, at[i]), b = imin(r1, at[j]);
+        if (a < b) {
+            float k = (px[j] - px[i]) / (py[j] - py[i]);
+            f4 v = px[i] + ((a + 0.5f) / SUB - py[i]) * k + lane * (k / SUB), step = 4 * (k / SUB);
+            for (int q = a; q < b; q += 4, v += step) store(out + q, v); // what it writes too far, the next edge replaces
+        }
+        i = j;
     }
-    for (int r = r0; r < r1; r++) {
-        float l = L[r], q = R[r];
-        if (l >= q) continue;
-        // merge with a span that it overlaps, else append
-        int n = spans[r], i = 0;
-        for (; i < n; i++) if (l <= spanR[r][i] && q >= spanL[r][i]) { if (l < spanL[r][i]) spanL[r][i] = l; if (q > spanR[r][i]) spanR[r][i] = q; break; }
-        if (i == n && n < MAXSPAN) { spanL[r][n] = l; spanR[r][n] = q; spans[r]++; }
+}
+static void polygon(const float *px, const float *py, int rows, int *top, int *bottom) {
+    int at[SD]; // first row whose centre is at or below each corner
+    for (int i = 0; i < SD; i++) at[i] = (int)ceilf(py[i] * SUB - 0.5f);
+    enum { UPMOST = SD * 3 / 4 };
+    int r0, r1, steady = 1;
+    float *L = rowL, *R = rowR;
+    for (int i = 0, a = UPMOST, b = UPMOST; i < SD / 2; i++) { int c = (a + 1) % SD, d = b - 1; steady &= (at[c] >= at[a]) & (at[d] >= at[b]); a = c; b = d; }
+    if (steady) { // corners run down both sides: one edge per side and row
+        r0 = imax(0, at[UPMOST]); r1 = imin(rows, at[SD / 4]);
+        if (r0 >= r1) return;
+        side(px, py, at, UPMOST, SD - 1, L, r1); side(px, py, at, UPMOST, 1, R, r1);
+    } else { // a strongly shrunk outline can fold over
+        r0 = rows; r1 = 0;
+        for (int i = 0; i < SD; i++) { r0 = imin(r0, at[i]); r1 = imax(r1, at[i]); }
+        r0 = imax(0, r0); r1 = imin(rows, r1);
+        if (r0 >= r1) return;
+        for (int r = r0; r < r1; r++) { L[r] = 1e9f; R[r] = -1e9f; }
+        for (int i = 0; i < SD; i++) {
+            int j = i + 1 == SD ? 0 : i + 1, a = imax(r0, imin(at[i], at[j])), b = imin(r1, imax(at[i], at[j]));
+            float k = a < b ? (px[j] - px[i]) / (py[j] - py[i]) : 0;
+            for (int q = a; q < b; q++) { float v = px[i] + ((q + 0.5f) / SUB - py[i]) * k; L[q] = fminf(L[q], v); R[q] = fmaxf(R[q], v); }
+        }
+    }
+    store(L + r1, 0); store(R + r1, 0); // rows past the end are empty and change nothing
+    for (int r = r0; r < r1; r += 4) {
+        f4 u = load(L + r), w = load(R + r), l = MIN4(u, w), q = MAX4(u, w), a = load(firstL + r), b = load(firstR + r);
+        i4 apart = (l < q) & (a < b) & ((l > b) | (q < a));
+        i4 use = (l < q) & ~apart;
+        store(firstL + r, sel(use, MIN4(l, a), a)); store(firstR + r, sel(use, MAX4(q, b), b));
+        if (!ANY(apart)) continue;
+        for (int e = 0; e < 4; e++) {
+            if (!apart[e]) continue;
+            float u = l[e], v = q[e], *A = spanL[r + e], *B = spanR[r + e];
+            int n = spans[r + e], i = 0;
+            for (; i < n; i++) if (u <= B[i] && v >= A[i]) { if (u < A[i]) A[i] = u; if (v > B[i]) B[i] = v; break; }
+            if (i == n && n < MAXSPAN - 1) { A[n] = u; B[n] = v; spans[r + e]++; }
+        }
     }
     if (r0 < *top) *top = r0;
     if (r1 > *bottom) *bottom = r1;
@@ -132,7 +119,7 @@ static inline void edge(float *a, float x, float v, float w) { // coverage v sta
 }
 
 static inline uint8_t over(uint32_t d, uint32_t m) { uint32_t v = d * (255 - m) + 127; return (uint8_t)(m + ((v + (v >> 8) + 1) >> 8)); }
-static void touch(const CatTarget *t, int x0, int y0, int x1, int y1) {
+void cat_touch(const CatTarget *t, int x0, int y0, int x1, int y1) {
     if (x1 <= x0 || y1 <= y0) return;
     int *b = t->dirty;
     b[0] = imin(b[0], x0); b[1] = imin(b[1], y0); b[2] = imax(b[2], x1); b[3] = imax(b[3], y1);
@@ -142,6 +129,7 @@ void cat_shadow_draw(const CatTarget *t) {
     int H = imin(t->h, MAXROWS), rows = H * SUB;
     float *a = row_buffer(t->w + 2);
     double sx = t->scale, sy = t->scale * SE;
+    if (firstR[0] == 0) for (int r = 0; r < MAXROWS * SUB + 8; r++) { firstL[r] = 1e9f; firstR[r] = -1e9f; }
     static uint8_t *plane; static int planeCap;
     if (t->w * H > planeCap) { free(plane); planeCap = t->w * H; plane = calloc((size_t)planeCap, 1); }
     const float alpha = (float)(sh.alpha * 255);
@@ -179,8 +167,10 @@ void cat_shadow_draw(const CatTarget *t) {
             int whole = 1;
             for (int r = y * SUB; r < (y + 1) * SUB; r++) {
                 int n = spans[r];
-                if (!n) { whole = 0; continue; }
                 float *L = spanL[r], *R = spanR[r];
+                if (firstL[r] >= firstR[r]) { whole = 0; continue; }
+                L[n] = firstL[r]; R[n++] = firstR[r];
+                firstL[r] = 1e9f; firstR[r] = -1e9f;
                 for (int i = 1; i < n; i++) { float u = L[i], v = R[i]; int j = i; for (; j && L[j - 1] > u; j--) { L[j] = L[j - 1]; R[j] = R[j - 1]; } L[j] = u; R[j] = v; }
                 float u = L[0], v = R[0];
                 int runs = 0;
@@ -220,7 +210,7 @@ void cat_shadow_draw(const CatTarget *t) {
         for (int x = left; x < right; x++) d[x] = (uint32_t)q[x] << 24;
         memset(q + left, 0, (size_t)(right - left));
     }
-    touch(t, left, first, right, last + 1);
+    cat_touch(t, left, first, right, last + 1);
 }
 
 // ---------- Distance field ----------
@@ -232,7 +222,7 @@ static float sup[MAXE][DIRS]; // C[] support values, one per direction in use
 
 static void grid(double scale) { // kA
     double r = 1e9, y = 1e9, F = -1e9, K = -1e9;
-    int Z = (int)P[pZ];
+    int Z = rig.n;
     for (int i = 0; i < Z; i++) {
         double h = sqrt(sxx[i]), g = sqrt(syy[i]);
         r = fmin(r, ex[i] - h); F = fmax(F, ex[i] + h); y = fmin(y, ey[i] - g); K = fmax(K, ey[i] + g);
@@ -249,28 +239,31 @@ static void grid(double scale) { // kA
     }
 }
 
-static void capsule(float *e, int r, int y, int F, float K, double shrink) { // zA
+static inline __attribute__((always_inline)) void capsuleOf(float *e, int r, int y, const int F, const float K, double shrink) { // zA
     const int n = DIRS / F, q = n / 8;
     enum { M = 8 }; // margin, so that directions can wrap around
     float g[DIRS + 2 * M], cx[DIRS + 2 * M], cy[DIRS + 2 * M];
     for (int d = 0; d < n; d++) { g[d + M] = fmaxf(sup[r][d], sup[y][d]) - (float)shrink; cx[d + M] = (float)dc[d * F]; cy[d + M] = (float)ds[d * F]; }
     for (int d = 0; d < M; d++) { g[d] = g[d + n]; cx[d] = cx[d + n]; cy[d] = cy[d + n]; g[n + M + d] = g[M + d]; cx[n + M + d] = cx[M + d]; cy[n + M + d] = cy[M + d]; }
-    const float *G = g + M, *X = cx + M, *Y = cy + M;
+    const float *G = g + M, *X = cx + M;
     int x0 = imax(0, (int)floor((-G[n / 2] - PAD - ox) / cell)), x1 = imin(GW - 1, (int)ceil((G[0] + PAD - ox) / cell));
     int y0 = imax(0, (int)floor((-G[n * 3 / 4] - PAD - oy) / cell)), y1 = imin(GH - 1, (int)ceil((G[n / 4] + PAD - oy) / cell));
     double mx = (ex[r] + ex[y]) / 2, my = (ey[r] + ey[y]) / 2;
     float rad = (float)(fmax(sqrt(fmax(sxx[r], syy[r]) + fabs(sxy[r])), sqrt(fmax(sxx[y], syy[y]) + fabs(sxy[y]))) + hypot(ex[r] - ex[y], ey[r] - ey[y]) / 2 - shrink);
+    float at_[DIRS + 2 * M], *B = at_ + M; // Y[d] * u - G[d] for the current row
     const f4 seven = 7.0f, lane = { 0, 1, 2, 3 };
     for (int D = y0; D <= y1; D++) {
         double U = oy + D * cell;
         float k = (float)((U - my) * (U - my));
         // Cells farther than 7 in one of the eight coarse directions are never touched, which bounds the row.
-        const float u = (float)U, h = 1.41421356f, room = (float)PAD;
+        const float u = (float)U, h = 0.70710678f, w2 = 1.41421356f, room = (float)PAD;
         if (u - G[q * 2] > room || -u - G[q * 6] > room) continue;
-        float to = fminf(room + G[0], fminf((room + G[q]) * h - u, (room + G[q * 7]) * h + u));
-        float from = -fminf(room + G[q * 4], fminf((room + G[q * 3]) * h - u, (room + G[q * 5]) * h + u));
+        float to = fminf(room + G[0], fminf((room + G[q]) * w2 - u, (room + G[q * 7]) * w2 + u));
+        float from = -fminf(room + G[q * 4], fminf((room + G[q * 3]) * w2 - u, (room + G[q * 5]) * w2 + u));
         if (from > to) continue;
         int first = imax(x0, (int)floor((from - ox) / cell)), last = imin(x1, (int)ceil((to - ox) / cell));
+        const float K1 = u * h - G[q], K2 = u - G[q * 2], K3 = u * h - G[q * 3], K5 = -u * h - G[q * 5], K6 = -u - G[q * 6], K7 = -u * h - G[q * 7];
+        for (int d = 0; d < n + 2 * M; d++) at_[d] = cy[d] * u - g[d];
         for (int N = first; N <= last; N += 4) {
             float *o = e + D * GW + N;
             f4 v = (float)(ox + N * cell) + lane * (float)cell, old = load(o), idx = (float)N + lane;
@@ -278,22 +271,25 @@ static void capsule(float *e, int r, int y, int F, float K, double shrink) { // 
             f4 lim = sel(old + K < seven, old + K, seven), tA = rad + lim, dx = v - (float)mx;
             on &= (tA >= 0.0f) & (dx * dx + k <= tA * tA);
             if (!ANY(on)) continue;
-            f4 s = v * X[0] - G[0], uy = (float)U;
-            i4 at = 0;
-            for (int d = 1; d < 8; d++) { f4 c = v * X[d * q] + (uy * Y[d * q] - G[d * q]); i4 m = c > s; s = sel(m, c, s); at = (d & m) | (at & ~m); }
+            const f4 slant = v * h;
+            const f4 c0 = v - G[0], c1 = slant + K1, c2 = K2, c3 = K3 - slant, c4 = -v - G[q * 4], c5 = K5 - slant, c6 = K6, c7 = slant + K7;
+            const f4 s = MAX4(MAX4(MAX4(c0, c1), MAX4(c2, c3)), MAX4(MAX4(c4, c5), MAX4(c6, c7)));
             on &= s <= lim;
             if (!ANY(on)) continue;
+            i4 at = 7;
+            at = (i4)sel(c6 == s, (f4)(i4)6, (f4)at); at = (i4)sel(c5 == s, (f4)(i4)5, (f4)at); at = (i4)sel(c4 == s, (f4)(i4)4, (f4)at);
+            at = (i4)sel(c3 == s, (f4)(i4)3, (f4)at); at = (i4)sel(c2 == s, (f4)(i4)2, (f4)at); at = (i4)sel(c1 == s, (f4)(i4)1, (f4)at); at = (i4)sel(c0 == s, (f4)(i4)0, (f4)at);
             // The support is single-peaked, so the maximum lies next to the best of the eight coarse directions.
             // Keep both neighbours for the parabola through it.
             f4 best = -1e9f, lo = 0, hi = 0;
             int sectors = 1 << at.x | 1 << at.y | 1 << at.z | 1 << at.w;
             for (; sectors; sectors &= sectors - 1) {
                 int c = __builtin_ctz(sectors) * q, d = c - q + 1;
-                f4 before = v * X[d - 1] + (uy * Y[d - 1] - G[d - 1]), here = v * X[d] + (uy * Y[d] - G[d]);
+                f4 before = v * X[d - 1] + B[d - 1], here = v * X[d] + B[d];
                 for (; d < c + q; d++) {
-                    f4 next = v * X[d + 1] + (uy * Y[d + 1] - G[d + 1]);
+                    f4 next = v * X[d + 1] + B[d + 1];
                     i4 m = here > best;
-                    best = sel(m, here, best); lo = sel(m, before, lo); hi = sel(m, next, hi);
+                    best = MAX4(here, best); lo = sel(m, before, lo); hi = sel(m, next, hi);
                     before = here; here = next;
                 }
             }
@@ -306,12 +302,18 @@ static void capsule(float *e, int r, int y, int F, float K, double shrink) { // 
     }
 }
 
+static void capsule(float *e, int r, int y, int F, float K, double shrink) { // one copy per case, so that the loops unroll
+    if (F == 2 && K == 0) capsuleOf(e, r, y, 2, 0, shrink);
+    else if (F == 2) capsuleOf(e, r, y, 2, K, shrink);
+    else capsuleOf(e, r, y, F, K, shrink);
+}
+
 typedef struct { int x0, y0, x1, y1; } Box;
 static Box around(int part) { // Lq
     double r = 1e9, y = 1e9, F = -1e9, K = -1e9;
-    int Z = (int)P[pZ];
+    int Z = rig.n;
     for (int i = 0; i < Z; i++)
-        if ((int)part_of[i] == part || (part >= EARL && (int)part_of[i] == SKULL)) {
+        if (cat_part[i] == part || (part >= EARL && cat_part[i] == SKULL)) {
             double m = mean[i] * 1.5 + 4;
             r = fmin(r, ex[i] - m); F = fmax(F, ex[i] + m); y = fmin(y, ey[i] - m); K = fmax(K, ey[i] + m);
         }
@@ -340,6 +342,17 @@ typedef struct { double *p; int n; } Loop; // n = points
 static double *pts; static int ptCap;
 static Loop loops[64]; static int loopCount;
 
+enum { MAXWORDS = 64 };
+static void below(const float *e, int n, float r, uint64_t *out) { // bit i: e[i] < r
+    const i4 lo = { 1, 2, 4, 8 }, hi = { 16, 32, 64, 128 };
+    memset(out, 0, (size_t)(imin(n / 64 + 1, MAXWORDS)) * 8);
+    for (int i = 0; i < n && i < MAXWORDS * 64; i += 8) {
+        uint64_t m = (uint64_t)__builtin_reduce_add(((load(e + i) < r) & lo) | ((load(e + i + 4) < r) & hi));
+        out[i >> 6] |= m << (i & 63);
+    }
+    if (n & 63 && n < MAXWORDS * 64) out[n >> 6] &= (1ull << (n & 63)) - 1;
+}
+
 static void contours(const float *e, double level, int smoothings, Box b) { // Pq
     loopCount = 0;
     if (b.x0 >= b.x1 || b.y0 >= b.y1) return;
@@ -348,14 +361,20 @@ static void contours(const float *e, double level, int smoothings, Box b) { // P
     if (startCap < K * 2) { free(starts); startCap = K * 2; starts = malloc((size_t)startCap * 4); }
     int count = 0;
     float r = (float)level;
-    for (int S = b.y0; S < b.y1; S++)
-        for (int G = S * GW + b.x0, m = S * GW + b.x1; G < m; G++) {
-            if (G + 4 < m) { // skip four squares at once when none is crossed
-                i4 p = load(e + G) < r, o = load(e + G + 1) < r, u = load(e + G + GW) < r, v = load(e + G + GW + 1) < r;
-                if (!ANY((p ^ o) | (p ^ u) | (p ^ v))) { G += 3; continue; }
-            }
-            int W = (e[G] < r) | (e[G + 1] < r) << 1 | (e[G + GW + 1] < r) << 2 | (e[G + GW] < r) << 3;
-            if (W == 0 || W == 15) continue;
+    static uint64_t bits[2][MAXWORDS + 1];
+    int wide = b.x1 - b.x0, words = imin(wide / 64 + 1, MAXWORDS); // wide squares, wide + 1 points
+    uint64_t *up = bits[0], *down = bits[1];
+    below(e + b.y0 * GW + b.x0, wide + 1, r, up);
+    for (int S = b.y0; S < b.y1; S++) {
+        below(e + (S + 1) * GW + b.x0, wide + 1, r, down);
+        for (int w = 0; w < words; w++) {
+            uint64_t p = up[w], u = down[w], o = p >> 1, v = u >> 1;
+            if (w + 1 < words) { o |= up[w + 1] << 63; v |= down[w + 1] << 63; }
+            uint64_t crossed = (p ^ o) | (p ^ u) | (p ^ v);
+            if (w == wide / 64) crossed &= (1ull << (wide & 63)) - 1;
+            for (; crossed; crossed &= crossed - 1) {
+            int c = __builtin_ctzll(crossed), G = S * GW + b.x0 + w * 64 + c;
+            int W = (int)(p >> c & 1) | (int)(o >> c & 1) << 1 | (int)(v >> c & 1) << 2 | (int)(u >> c & 1) << 3;
             int T = G * 2, M = (G + 1) * 2 + 1, X = (G + GW) * 2, l = G * 2 + 1;
             switch (W) {
                 case 1: s[l] = T; break;  case 2: s[T] = M; break;  case 3: s[l] = M; break;
@@ -368,10 +387,13 @@ static void contours(const float *e, double level, int smoothings, Box b) { // P
             starts[count++] = W == 1 || W == 3 || W == 7 || W == 5 ? l : W == 2 || W == 6 || W == 14 || W == 10 ? T : W == 4 || W == 12 || W == 13 ? M : X;
             if (W == 5) starts[count++] = M;
             if (W == 10) starts[count++] = X;
+            }
         }
+        uint64_t *t = up; up = down; down = t;
+    }
     if (ptCap < K * 8) { free(pts); ptCap = K * 8; pts = malloc((size_t)ptCap * sizeof(double)); }
     static double *tmp; static int tmpCap;
-    if (tmpCap < K * 4) { free(tmp); tmpCap = K * 4; tmp = malloc((size_t)tmpCap * sizeof(double)); }
+    if (tmpCap < K * 4 + 4) { free(tmp); tmpCap = K * 4 + 4; tmp = malloc((size_t)tmpCap * sizeof(double)); }
     for (int i = 0; i < count; i++) {
         int S = starts[i];
         if (s[S] < 0) continue;
@@ -386,12 +408,9 @@ static void contours(const float *e, double level, int smoothings, Box b) { // P
         }
         if (n < 6 || loopCount == 64) continue;
         for (int w = 0; w < smoothings; w++) {
-            memcpy(tmp, m, (size_t)n * 16);
-            for (int i = 0; i < n; i++) {
-                int a = i ? i - 1 : n - 1, c = i + 1 == n ? 0 : i + 1;
-                m[i * 2] = (tmp[a * 2] + 2 * tmp[i * 2] + tmp[c * 2]) / 4;
-                m[i * 2 + 1] = (tmp[a * 2 + 1] + 2 * tmp[i * 2 + 1] + tmp[c * 2 + 1]) / 4;
-            }
+            double *restrict q = tmp + 2; // with one point more on either side
+            memcpy(q, m, (size_t)n * 16); memcpy(tmp, m + n * 2 - 2, 16); memcpy(q + n * 2, m, 16);
+            for (int i = 0; i < n * 2; i++) m[i] = (q[i - 2] + 2 * q[i] + q[i + 2]) / 4;
         }
         loops[loopCount++] = (Loop){ m, n };
         used += n * 2;
@@ -415,26 +434,56 @@ static void rimPoint(double x, double y) {
     if (rimUsed + 2 > rimCap) { rimCap = rimCap * 2 + 1024; rimPts = realloc(rimPts, (size_t)rimCap * sizeof(double)); }
     rimPts[rimUsed++] = x; rimPts[rimUsed++] = y;
 }
-static double depthAt(double x, double y, int mask) { // hq
-    double F = -1e9;
-    int Z = (int)P[pZ];
-    for (int k = 0; k < Z; k++) {
-        double A = x - ex[k], i = y - ey[k];
-        if (A * A + i * i > reach2[k] || (mask >> (int)part_of[k]) & 1) continue;
-        double h = 1 - (A * A * ixx[k] + 2 * A * i * ixy[k] + i * i * iyy[k]);
-        if (h <= 0) continue;
-        double g = ed[k] + slx[k] * A + sly[k] * i + sqrt(h * thick[k]);
-        if (g > F) F = g;
+typedef double d2 __attribute__((ext_vector_type(2)));
+typedef long l2 __attribute__((ext_vector_type(2)));
+typedef struct { int n; d2 v[MAXE / 2 + 1][10]; } Near; // two ellipsoids at a time: x y reach2 ixx ixy iyy depth slx sly thick
+static void gather(Near *q, int mask) { // the ellipsoids that count, within reach of the current loops
+    double x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    for (int l = 0; l < loopCount; l++) for (int i = 0; i < loops[l].n; i++) {
+        double x = loops[l].p[i * 2], y = loops[l].p[i * 2 + 1];
+        x0 = fmin(x0, x); x1 = fmax(x1, x); y0 = fmin(y0, y); y1 = fmax(y1, y);
     }
+    q->n = 0;
+    for (int k = 0; k < rig.n; k++) {
+        if ((mask >> cat_part[k]) & 1) continue;
+        double dx = fmax(0, fmax(x0 - 1 - ex[k], ex[k] - x1 - 1)), dy = fmax(0, fmax(y0 - 1 - ey[k], ey[k] - y1 - 1));
+        if (dx * dx + dy * dy > reach2[k]) continue;
+        const double all[10] = { ex[k], ey[k], reach2[k], ixx[k], ixy[k], iyy[k], ed[k], slx[k], sly[k], thick[k] };
+        for (int i = 0; i < 10; i++) { if (q->n & 1) q->v[q->n / 2][i].y = all[i]; else q->v[q->n / 2][i] = (d2){ all[i], i == 2 ? -1 : 0 }; }
+        q->n++;
+    }
+}
+static inline double nearer(double F, int k, double x, double y) { // hq
+    double A = x - ex[k], i = y - ey[k];
+    if (A * A + i * i > reach2[k]) return F;
+    double h = 1 - (A * A * ixx[k] + 2 * A * i * ixy[k] + i * i * iyy[k]);
+    return h <= 0 ? F : fmax(F, ed[k] + slx[k] * A + sly[k] * i + sqrt(h * thick[k]));
+}
+static double depth(const Near *q, double x, double y) {
+    const d2 none = -1e9, zero = 0;
+    d2 F = none;
+    for (int k = 0; k < (q->n + 1) / 2; k++) {
+        const d2 *e = q->v[k], A = x - e[0], i = y - e[1], h = 1 - (A * A * e[3] + 2 * A * i * e[4] + i * i * e[5]);
+        const l2 in = (A * A + i * i <= e[2]) & (h > zero);
+        const d2 g = e[6] + e[7] * A + e[8] * i + __builtin_elementwise_sqrt(__builtin_elementwise_max(h, zero) * e[9]);
+        F = __builtin_elementwise_max(F, (d2)(((l2)g & in) | ((l2)none & ~in)));
+    }
+    return fmax(F.x, F.y);
+}
+double cat_depth(double x, double y, int mask) {
+    double F = -1e9;
+    for (int k = 0; k < rig.n; k++) if (!((mask >> cat_part[k]) & 1)) F = nearer(F, k, x, y);
     return F;
 }
-static void spread(float *W, float *tmp, int m, int b, int mode) { // 0 max, 1 min, 2 mean
-    memcpy(tmp, W, (size_t)m * 4);
-    for (int p = 0; p < m; p++) {
-        double J = mode == 2 ? 0 : tmp[p];
-        for (int u = -b; u <= b; u++) { float v = tmp[(p + u + m) % m]; if (mode == 2) J += v; else if (mode ? v < J : v > J) J = v; }
-        W[p] = (float)(mode == 2 ? J / (2 * b + 1) : J);
-    }
+static void spread(float *restrict W, float *restrict tmp, int m, int b, int mode) { // 0 max, 1 min, 2 mean, over a closed line
+    float *restrict t = tmp + b; // with b values more on either side
+    memcpy(t, W, (size_t)m * 4);
+    for (int i = 1; i <= b; i++) { t[-i] = t[m - i]; t[m - 1 + i] = t[i - 1]; }
+    if (mode == 2) {
+        const double n = 2 * b + 1;
+        for (int p = 0; p < m; p++) { double J = 0; for (int u = -b; u <= b; u++) J += t[p + u]; W[p] = (float)(J / n); }
+    } else if (mode) { for (int u = -b; u <= b; u++) for (int p = 0; p < m; p++) { float v = t[p + u]; W[p] = v < W[p] ? v : W[p]; } }
+    else for (int u = -b; u <= b; u++) for (int p = 0; p < m; p++) { float v = t[p + u]; W[p] = v > W[p] ? v : W[p]; }
 }
 static void rims(const Chain *q, int nq, double scale) { // zq
     double F = fmax(0.85, 1 / scale);
@@ -445,21 +494,25 @@ static void rims(const Chain *q, int nq, double scale) { // zq
         if (!K.rim) continue;
         int i = 1 << K.part, mask = K.rim == 1 ? i : K.rim == 2 ? i | 1 << EARL | 1 << EARR : i | 1 << SKULL;
         double g = K.rim == 3 ? 5 : K.rim == 2 ? 0.8 : 0.6, E = K.rim == 3 ? 14 : K.rim == 2 ? 5 : 3.6;
-        double tx = K.part == EARL ? P[pLx] : P[pRx], ty = K.part == EARL ? P[pLy] : P[pRy];
+        double tx = rig.tip[K.part == EARR][0], ty = rig.tip[K.part == EARR][1];
         contours(field[K.part], 0, 3, around(K.part));
+        Near near;
+        gather(&near, mask);
         for (int l = 0; l < loopCount; l++) {
             const double *G = loops[l].p;
             int m = loops[l].n, any = 0;
-            if (m * 4 > bufCap) { bufCap = m * 8; free(buf); buf = malloc((size_t)bufCap * 4); }
+            if (m * 4 + 64 > bufCap) { bufCap = m * 8 + 64; free(buf); buf = malloc((size_t)bufCap * 4); }
             float *W = buf, *T = buf + m, *M = buf + 2 * m, *tmp = buf + 3 * m;
             for (int Q = 0; Q < m; Q++) {
-                int a = (Q - 2 + m) % m, p = (Q + 2) % m;
+                int a = Q < 2 ? Q - 2 + m : Q - 2, p = Q + 2 < m ? Q + 2 : Q + 2 - m;
                 double J = G[p * 2] - G[a * 2], u = G[p * 2 + 1] - G[a * 2 + 1], D = sqrt(J * J + u * u);
                 if (D == 0) D = 1;
                 T[Q] = (float)(u / D); M[Q] = (float)(-J / D); W[Q] = 0;
                 double U = G[Q * 2], k = G[Q * 2 + 1], N = 0, v = 0;
                 double oA = -skin[(int)clampd(floor((k - oy) / cell + 0.5), 0, GH - 1) * GW + (int)clampd(floor((U - ox) / cell + 0.5), 0, GW - 1)];
                 if (oA <= 0.8) continue; // its factor below would be zero
+                double O = depth(&near, U + T[Q] * 0.6, k + M[Q] * 0.6);
+                if (O <= -1e8) continue; // nothing behind: no line
                 for (int t = K.a; t <= K.b; t++) {
                     double qA = U - ex[t], AA = k - ey[t], s = sqrt(qA * qA + AA * AA) - mean[t];
                     if (s > 12) continue;
@@ -468,8 +521,7 @@ static void rims(const Chain *q, int nq, double scale) { // zq
                 }
                 if (v < 1e-9) continue;
                 N /= v;
-                double O = depthAt(U + T[Q] * 0.6, k + M[Q] * 0.6, mask);
-                if (O > -1e8 && O < N + 0.4) {
+                if (O < N + 0.4) {
                     W[Q] = (float)(smooth(N - O, g, E) * smooth(oA, 0.8, 2.6) * (K.rim == 3 ? 1 - smooth(hypot(U - tx, k - ty), 7, 15) : 1));
                     if (W[Q] > 0) any = 1;
                 }
@@ -501,8 +553,8 @@ static void rims(const Chain *q, int nq, double scale) { // zq
 
 void cat_body_prepare(void) { // bq, bA, Pq, zq
     tables();
-    int Z = (int)P[pZ], step = (int)P[pStep];
-    double scale = P[pScale];
+    int Z = rig.n, step = rig.step;
+    double scale = rig.scale;
     float cc[DIRS], ss[DIRS], c2[DIRS], cs[DIRS], s2[DIRS];
     int dirs = DIRS / step;
     for (int d = 0; d < dirs; d++) { double c = dc[d * step], n = ds[d * step]; cc[d] = (float)c; ss[d] = (float)n; c2[d] = (float)(c * c); cs[d] = (float)(2 * c * n); s2[d] = (float)(n * n); }
@@ -512,7 +564,7 @@ void cat_body_prepare(void) { // bq, bA, Pq, zq
     }
     grid(scale);
     int K = GW * GH, seen[PARTS] = { 0 };
-    Chain q[32]; int nq = chains(q);
+    const Chain *q = rig.chain; const int nq = rig.chains;
     for (int i = 0; i < PARTS; i++) { static const float thirty[4] = { 30, 30, 30, 30 }; memset_pattern16(field[i], thirty, (size_t)K * 4); }
     for (int c = 0; c < nq; c++) {
         Chain t = q[c];
@@ -520,16 +572,16 @@ void cat_body_prepare(void) { // bq, bA, Pq, zq
         int M = imax(t.b, t.a + 1), p = t.rim == 1 && t.part != TAIL;
         for (int J = t.a; J < M; J++) capsule(field[t.part], J, imin(J + 1, t.b), step, p && J == M - 1 ? 2.5f : 0, 0);
     }
-    double i = P[pRootY], h = P[pUp], g = (1 - smooth(P[pPelvisY] - i, 17, 24)) * (1 - smooth(fabs(P[pRoll]), 0.2, 0.6));
+    double i = rig.rootY, h = rig.up, g = (1 - smooth(rig.pelvisY - i, 17, 24)) * (1 - smooth(fabs(rig.roll), 0.2, 0.6));
     if (g > 0.02) {
         int leg[4], n = 0; double up[4];
         for (int c = 0; c < nq && n < 4; c++) if (q[c].rim == 1 && q[c].part != TAIL) { leg[n] = q[c].b; up[n++] = fmax(0, elev[q[c].b] - i - 5); }
         for (int Q = 0; Q < n; Q++) {
             for (int M = Q + 1; M < n; M++) capsule(field[BODY], leg[Q], leg[M], step, 0, 14 * (1 - g) + 1.2 * fmax(up[Q], up[M]));
-            if (Q < 2 && h > 0.05) capsule(field[BODY], (int)P[pChestAt], leg[Q], step, 0, 14 * (1 - g * h) + 1.2 * up[Q]);
+            if (Q < 2 && h > 0.05) capsule(field[BODY], rig.chestAt, leg[Q], step, 0, 14 * (1 - g * h) + 1.2 * up[Q]);
         }
     }
-    float E = (float)(0.5 + 4.5 * (1 - g)), soft = (float)P[pMelt];
+    float E = (float)(0.5 + 4.5 * (1 - g)), soft = 2 /* earMelt */;
 #define TIMES(t) ((int)floor(2 * (t) * (t) / (cell * cell) + 0.5))
     for (int t = 1; t <= 4; t++) if (seen[t]) blur(field[t], TIMES(1.1), around(t));
     const float *restrict S = field[BODY], *restrict W = field[SKULL], *restrict T = field[EARL], *restrict R = field[EARR], *restrict X = field[TAIL];
@@ -547,7 +599,7 @@ void cat_body_prepare(void) { // bq, bA, Pq, zq
     Box all = { 0, 0, GW - 1, GH - 1 };
     blur(skin, TIMES(1.7), all);
     for (int e = 0; e < 2; e++) { // keep the ear tips crisp
-        double tx = P[e ? pRx : pLx], ty = P[e ? pRy : pLy], ux = P[e ? pLx : pRx], uy = P[e ? pLy : pRy];
+        double tx = rig.tip[e][0], ty = rig.tip[e][1], ux = rig.tip[1 - e][0], uy = rig.tip[1 - e][1];
         for (int y = imax(0, (int)floor((ty - 12 - oy) / cell)); y <= imin(GH - 1, (int)ceil((ty + 12 - oy) / cell)); y++)
             for (int x = imax(0, (int)floor((tx - 12 - ox) / cell)); x <= imin(GW - 1, (int)ceil((tx + 12 - ox) / cell)); x++) {
                 double p = ox + x * cell, J = oy + y * cell, u = (p - tx) * (p - tx) + (J - ty) * (J - ty), D = (p - ux) * (p - ux) + (J - uy) * (J - uy);
@@ -566,6 +618,7 @@ void cat_body_prepare(void) { // bq, bA, Pq, zq
 // ---------- Filling with exact area coverage ----------
 static float *area; static int areaCap, AW, AH, AX, AY;
 static int rowLo[8192], rowHi[8192];
+static uint64_t *marked; static int markCap, MW; // one bit per pixel that an edge touched
 
 static inline void line(float x0, float y0, float x1, float y1) {
     if (y0 == y1) return;
@@ -582,6 +635,8 @@ static inline void line(float x0, float y0, float x1, float y1) {
         int i = (int)l, j = (int)ceilf(r);
         if (i < rowLo[y]) rowLo[y] = i;
         if (j + 1 > rowHi[y]) rowHi[y] = j + 1;
+        uint64_t *bit = marked + y * MW;
+        for (int q = i; q <= imax(j, i + 1); q++) bit[q >> 6] |= 1ull << (q & 63);
         if (j <= i + 1) { float m = 0.5f * (l + r) - i; a[i] += d - d * m; a[i + 1] += d * m; }
         else {
             float s = 1 / (r - l), f = l - i, a0 = 0.5f * s * (1 - f) * (1 - f), g = r - j + 1, am = 0.5f * s * g * g;
@@ -602,6 +657,8 @@ static inline void line(float x0, float y0, float x1, float y1) {
 static void fill(const CatTarget *t, const Shape *s, uint32_t color) {
     AW = t->w + 4; AH = imin(t->h, 8192); AX = AY = 0;
     if (AW * AH > areaCap) { free(area); areaCap = AW * AH; area = calloc((size_t)areaCap, 4); }
+    MW = AW / 64 + 1;
+    if (MW * AH > markCap) { free(marked); markCap = MW * AH; marked = calloc((size_t)markCap, 8); }
     for (int y = 0; y < AH; y++) { rowLo[y] = AW; rowHi[y] = 0; }
     float k = (float)t->scale, X = (float)t->tx, Y = (float)t->ty;
     const double *p = s->p;
@@ -633,13 +690,16 @@ static void fill(const CatTarget *t, const Shape *s, uint32_t color) {
         int end = imin(rowHi[y] + 1, AW);
         any = 1;
         left = imin(left, rowLo[y]); right = imax(right, end); first = imin(first, y); last = y;
+        uint64_t *bit = marked + y * MW;
         for (int x = rowLo[y]; x < end; x++) {
-            if (x + 8 <= end && x + 8 <= t->w) {
-                i4 z = ((i4)load(a + x) | (i4)load(a + x + 4)) << 1; // << 1: -0 counts as zero
+            if (!(bit[x >> 6] >> (x & 63) & 1)) { // the coverage stays the same up to the next touched pixel
+                int w = x >> 6; uint64_t m = bit[w] >> (x & 63) << (x & 63);
+                while (!m && ++w < MW) m = bit[w];
+                int stop = imin(m ? w * 64 + __builtin_ctzll(m) : end, imin(end, t->w));
                 float c = fabsf(sum);
-                if (!ANY(z) && (c > 0.998f || c < 0.0019f)) {
-                    if (c > 0.5f) { i4 k = (int)(0xff000000 | color); memcpy(d + x, &k, 16); memcpy(d + x + 4, &k, 16); }
-                    x += 7;
+                if (c > 0.998f || c < 0.0019f) {
+                    if (c > 0.5f) for (int i = x; i < stop; i++) d[i] = 0xff000000 | color;
+                    x = imax(x, stop - 1);
                     continue;
                 }
             }
@@ -654,7 +714,8 @@ static void fill(const CatTarget *t, const Shape *s, uint32_t color) {
             d[x] = MIX(B, 0) | MIX(G, 8) << 8 | MIX(R, 16) << 16 | MIX(255u, 24) << 24;
         }
     }
-    if (any) touch(t, imax(0, left), first, imin(t->w, right), last + 1);
+    if (any) memset(marked + first * MW, 0, (size_t)((last - first + 1) * MW) * 8);
+    if (any) cat_touch(t, imax(0, left), first, imin(t->w, right), last + 1);
 }
 
 void cat_body_draw(const CatTarget *t) { fill(t, &outer, 0xF6F6F3); fill(t, &inner, 0x050505); }

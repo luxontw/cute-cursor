@@ -63,7 +63,7 @@ final class Engine {
     init?() {
         guard let js = JSContext() else { return nil }
         js.exceptionHandler = { _, e in NSLog("CuteCursor JS: %@", e?.toString() ?? "?") }
-        if !CommandLine.arguments.contains("--reference") { Self.addKernels(to: js) }
+        if !CommandLine.arguments.contains("--reference") { Self.addRig(to: js) }
         for name in ["engine", "host"] {
             guard let url = Bundle.main.url(forResource: name, withExtension: "js"),
                   let source = try? String(contentsOf: url, encoding: .utf8) else { return nil }
@@ -78,18 +78,14 @@ final class Engine {
         metaValue = meta
     }
 
-    /// Gives the rig native versions of its hot loops, working on shared memory.
-    private static func addKernels(to js: JSContext) {
+    /// Gives JavaScript the native rig: a place for the pose, and the call that works on it.
+    private static func addRig(to js: JSContext) {
         let ctx = js.jsGlobalContextRef
-        guard let array = JSObjectMakeTypedArrayWithBytesNoCopy(ctx, kJSTypedArrayTypeFloat64Array, cat_pool(), Int(CAT_POOL) * 8, nil, nil, nil),
-              let pool = JSValue(jsValueRef: array, in: js), let native = JSValue(newObjectIn: js) else { return }
-        let shadow = JSObjectMakeFunctionWithCallback(ctx, nil) { ctx, _, _, _, _, _ in cat_shadow_prepare(); return JSValueMakeUndefined(ctx) }
-        let body = JSObjectMakeFunctionWithCallback(ctx, nil) { ctx, _, _, _, _, _ in cat_body_prepare(); return JSValueMakeUndefined(ctx) }
-        native.setValue(pool, forProperty: "pool")
-        native.setValue(pool.invokeMethod("subarray", withArguments: [24 * 150]), forProperty: "params")
-        native.setValue(0, forProperty: "at")
-        native.setValue(JSValue(jsValueRef: shadow, in: js), forProperty: "shadow")
-        native.setValue(JSValue(jsValueRef: body, in: js), forProperty: "body")
+        guard let array = JSObjectMakeTypedArrayWithBytesNoCopy(ctx, kJSTypedArrayTypeFloat64Array, cat_pose(), MemoryLayout<CatPose>.size, nil, nil, nil),
+              let pose = JSValue(jsValueRef: array, in: js), let native = JSValue(newObjectIn: js) else { return }
+        let rig = JSObjectMakeFunctionWithCallback(ctx, nil) { ctx, _, _, _, _, _ in cat_rig(); return JSValueMakeUndefined(ctx) }
+        native.setValue(pose, forProperty: "pose")
+        native.setValue(JSValue(jsValueRef: rig, in: js), forProperty: "rig")
         js.setObject(native, forKeyedSubscript: "CatNative" as NSString)
     }
 
@@ -169,16 +165,17 @@ final class Engine {
             case 9:
                 if path.isEmpty { g.clip(to: .zero) } else { g.addPath(path); g.clip() }
                 i += 1
-            case 12, 13, 14:
+            case 12, 13, 14, 15:
                 let s = Double(p[i + 1])
                 var t = CatTarget(px: g.data!.assumingMemoryBound(to: UInt8.self), w: Int32(g.width), h: Int32(g.height), stride: g.bytesPerRow,
-                                  scale: s * dpr, tx: (Double(p[i + 2]) - rect.minX) * dpr, ty: (Double(p[i + 3]) - rect.minY) * dpr, dirty: dirty)
+                                  scale: s * dpr, tx: (Double(p[i + 2]) - rect.minX) * dpr, ty: (Double(p[i + 3]) - rect.minY) * dpr,
+                                  ox: rect.minX, oy: rect.minY, dirty: dirty)
                 switch Int(p[i]) {
                 case 12: cat_shadow_draw(&t)
                 case 13: cat_body_draw(&t)
                 default: // back to points: Core Graphics applies the pixel scale itself
                     t.scale = s; t.tx = Double(p[i + 2]); t.ty = Double(p[i + 3])
-                    g.setFillColor(rim); cat_rim_draw(g, &t)
+                    if Int(p[i]) == 15 { cat_face_draw(g, &t, dpr) } else { g.setFillColor(rim); cat_rim_draw(g, &t) }
                 }
                 i += 4
             case 10: g.saveGState(); depth += 1; i += 1

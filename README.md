@@ -51,6 +51,7 @@ Sources/
   Engine.swift    Runs the JavaScript and paints each frame
   Overlay.swift   Click-through windows on every screen
   Rest.swift      Records the sleep loop and lets the system play it
+  rig.c           Skeleton, body and face of the cat in C
   kernels.c       Outline, rim lines, shadow and fill in C
   Sound.swift     Sound effects
 ```

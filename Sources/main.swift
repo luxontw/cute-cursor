@@ -3,7 +3,7 @@ import AppKit
 guard let engine = Engine() else { fatalError("Cat engine could not be loaded") }
 
 /// `CuteCursor --sheet out.png [--yaw degrees] [--scale n]` renders eight frames of every clip, without opening any window.
-/// With `--reference` the original JavaScript draws instead of the native kernels, for comparison.
+/// With `--reference` the original JavaScript draws instead of the native rig, for comparison.
 func option(_ name: String, _ fallback: Double) -> Double {
     guard let i = CommandLine.arguments.firstIndex(of: name), CommandLine.arguments.count > i + 1 else { return fallback }
     return Double(CommandLine.arguments[i + 1]) ?? fallback

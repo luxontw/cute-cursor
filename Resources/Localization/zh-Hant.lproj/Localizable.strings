@@ -35,9 +35,6 @@
 "settings.performance" = "效能";
 "settings.frameRate" = "最高幀率";
 "settings.fps" = "%ld fps";
-"settings.frameRateNote" = "幀率越低越省電。游標靜止時會自動降到 60 fps，實際幀率也受螢幕限制。";
-"settings.version" = "版本 %@";
-"settings.credit" = "貓咪設計、動作與音效：@luxontw";
 
 "size.small" = "小";
 "size.standard" = "標準";

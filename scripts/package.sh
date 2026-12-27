@@ -1,5 +1,6 @@
 #!/bin/bash
-# Makes a universal app (Apple silicon and Intel) in dist/: CuteCursor.dmg, CuteCursor.zip and SHA256SUMS.txt.
+# Makes the files for a GitHub release in dist/: a universal "Cute Cursor.app" (Apple silicon and Intel)
+# as CuteCursor.dmg and CuteCursor.zip, plus SHA256SUMS.txt.
 # usage: bash scripts/package.sh
 #
 # Copyright (c) 2026 luxontw.

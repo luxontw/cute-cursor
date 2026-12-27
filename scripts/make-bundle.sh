@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds "Cute Cursor.app", signed ad-hoc. build.sh uses it to install on this Mac, scripts/package.sh for a disk image.
+# Builds "Cute Cursor.app", signed ad-hoc. build.sh uses it to install on this Mac, scripts/package.sh for GitHub Releases.
 #
 # usage: scripts/make-bundle.sh OUTPUT.app [--arch ARCH]...
 #   --arch ARCH  arm64 or x86_64; give both for a universal app. Default: this Mac's.

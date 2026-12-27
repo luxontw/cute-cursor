@@ -36,9 +36,6 @@
 "settings.performance" = "Performance";
 "settings.frameRate" = "Maximum Frame Rate";
 "settings.fps" = "%ld fps";
-"settings.frameRateNote" = "Lower rates use less power. The cat drops to 60 fps by itself when the pointer rests. Your display may limit the rate further.";
-"settings.version" = "Version %@";
-"settings.credit" = "Cat, animation and sounds by @luxontw";
 
 "size.small" = "Small";
 "size.standard" = "Standard";

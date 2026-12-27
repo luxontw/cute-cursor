@@ -1,7 +1,7 @@
 #!/bin/bash
 # Cute Cursor: builds and installs the app, then starts it.
 # usage: bash build.sh (from this folder or by its full path; the folder can be anywhere)
-# The version is in VERSION; scripts/package.sh makes a universal disk image instead.
+# The version is in VERSION; scripts/package.sh makes the universal build for GitHub Releases.
 set -euo pipefail
 
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"

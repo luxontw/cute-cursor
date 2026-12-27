@@ -1,22 +1,36 @@
-# Cute Cursor  [![macOS 14+](https://img.shields.io/badge/macOS-14%2B-black)](#安裝)
+# Cute Cursor  [![Build](https://github.com/luxontw/cute-cursor/actions/workflows/build.yml/badge.svg)](https://github.com/luxontw/cute-cursor/actions/workflows/build.yml) [![Latest release](https://img.shields.io/github/v/release/luxontw/cute-cursor)](https://github.com/luxontw/cute-cursor/releases/latest) [![macOS 14+](https://img.shields.io/badge/macOS-14%2B-black)](#下載安裝)
 
 [English](README.md) | Chinese
 
-> [!IMPORTANT]
-> Copyright (c) 2026 [@luxontw](https://github.com/luxontw)。保留所有權利。
+<p align="center">
+  <img src="Resources/demo.gif" alt="貓咪登場、跟著游標走、玩毛線球、打呼，最後睡著" width="720">
+</p>
 
-## 安裝
+## 下載安裝
 
 > [!NOTE]
 > 需要 macOS 14 以上，支援 Apple 晶片與 Intel。
 
-**安裝**：在這個 Repo 的資料夾用「終端機」執行下面的指令，會編譯 App、裝到「應用程式」目錄並開啟。
+**安裝**：從 [Releases](https://github.com/luxontw/cute-cursor/releases/latest) 下載 **CuteCursor.dmg**，
+把 Cute Cursor 放到「應用程式」目錄。
+
+**首次開啟**：App 沒有經過 Apple 驗證，請在「終端機」執行一次：
 
 ```sh
-bash build.sh
+xattr -dr com.apple.quarantine "/Applications/Cute Cursor.app"
 ```
 
-**更新**：重新執行一次指令即可。
+**更新**：結束 App，把新版 Cute Cursor 放到「應用程式」目錄覆蓋舊版，再執行一次上面的指令。
+
+## 以指令安裝
+
+```sh
+curl -fL https://github.com/luxontw/cute-cursor/releases/latest/download/CuteCursor.zip -o /tmp/CuteCursor.zip \
+  && { pkill -x CuteCursor; sleep 1; rm -rf "/Applications/Cute Cursor.app"; } \
+  && ditto -x -k /tmp/CuteCursor.zip /Applications && open "/Applications/Cute Cursor.app"
+```
+
+更新時重新執行一次指令即可。
 
 ## 完整移除
 
@@ -46,10 +60,11 @@ bash build.sh
 
 ```text
 build.sh          編譯、安裝、啟動
-scripts/          建立 macOS App、製作 dmg、產生 Release 說明和 App 圖示
+scripts/          建立 macOS App、打包 Release 檔案、產生 Release 說明和 App 圖示
 Resources/
   AppIcon/        App 圖示資源
   Localization/   介面文字
+  demo.gif        README 的展示動畫
   engine.js       姿勢、骨架、動作與行為
   host.js         主迴圈：開場、毛線球、揮拍水波、指標圓點
   sounds/         音效
@@ -70,14 +85,7 @@ Sources/
 bash build.sh
 ```
 
-編譯後會將應用程式裝到 `/Applications/Cute Cursor.app`（沒有寫入權限時則裝到 `~/Applications` 目錄）。
-
-```sh
-bash scripts/package.sh
-```
-
-在 `dist/` 產生通用版 `CuteCursor.dmg` 和 `CuteCursor.zip`。App 沒有經過 Apple 驗證，
-在另一台 Mac 首次開啟前請執行一次 `xattr -dr com.apple.quarantine "/Applications/Cute Cursor.app"`。
+編譯後會將應用程式裝到 `/Applications/Cute Cursor.app` 目錄（沒有寫入權限時則裝到 `~/Applications` 目錄）。
 
 ### 新增語言
 
@@ -98,5 +106,5 @@ bash scripts/package.sh
 <p align="center">
   <img src="Resources/AppIcon/AppIcon.png" alt="Cute Cursor icon" height="150">
   <br>
-  在 Mac 桌面上跟著游標走的黑貓。
+  在桌面上跟著游標走的黑貓。
 </p>

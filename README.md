@@ -1,23 +1,37 @@
-# Cute Cursor  [![macOS 14+](https://img.shields.io/badge/macOS-14%2B-black)](#install)
+# Cute Cursor  [![Build](https://github.com/luxontw/cute-cursor/actions/workflows/build.yml/badge.svg)](https://github.com/luxontw/cute-cursor/actions/workflows/build.yml) [![Latest release](https://img.shields.io/github/v/release/luxontw/cute-cursor)](https://github.com/luxontw/cute-cursor/releases/latest) [![macOS 14+](https://img.shields.io/badge/macOS-14%2B-black)](#download-and-install)
 
 English | [Chinese](README.zh-TW.md)
 
-> [!IMPORTANT]
-> Copyright (c) 2026 [@luxontw](https://github.com/luxontw). All rights reserved.
+<p align="center">
+  <img src="Resources/demo.gif" alt="The cat wakes up, follows the pointer, plays with the yarn ball, purrs and falls asleep" width="720">
+</p>
 
-## Install
+## Download and install
 
 > [!NOTE]
 > Requires macOS 14 or later, on Apple silicon or Intel.
 
-**Install**: run this in Terminal from the folder of this repository. It builds the app, installs it in the
-Applications folder and opens it.
+**Install**: download **CuteCursor.dmg** from [Releases](https://github.com/luxontw/cute-cursor/releases/latest)
+and move Cute Cursor to the Applications folder.
+
+**First launch**: the app is not notarized by Apple, so run this once in Terminal:
 
 ```sh
-bash build.sh
+xattr -dr com.apple.quarantine "/Applications/Cute Cursor.app"
 ```
 
-**Update**: run the same command again.
+**Update**: quit the app, replace the old version in the Applications folder with the new one, and run the
+command above again.
+
+## Install with a command
+
+```sh
+curl -fL https://github.com/luxontw/cute-cursor/releases/latest/download/CuteCursor.zip -o /tmp/CuteCursor.zip \
+  && { pkill -x CuteCursor; sleep 1; rm -rf "/Applications/Cute Cursor.app"; } \
+  && ditto -x -k /tmp/CuteCursor.zip /Applications && open "/Applications/Cute Cursor.app"
+```
+
+To update, run the same command again.
 
 ## Uninstall
 
@@ -47,10 +61,11 @@ The app is in English and Traditional Chinese, and follows the system language.
 
 ```text
 build.sh          Build, install and launch
-scripts/          Build the macOS app, make a disk image, generate release notes and the app icon
+scripts/          Build the macOS app, package release files, generate release notes and the app icon
 Resources/
   AppIcon/        App icon resources
   Localization/   Interface text
+  demo.gif        Animation in the README
   engine.js       Poses, rig, animations and behavior
   host.js         Main loop: intro, yarn ball, swat ripples, pointer dot
   sounds/         Sound effects
@@ -74,14 +89,6 @@ bash build.sh
 Installs the app to `/Applications/Cute Cursor.app` (or to `~/Applications` if `/Applications` isn't
 writable).
 
-```sh
-bash scripts/package.sh
-```
-
-Makes a universal app in `dist/`, as `CuteCursor.dmg` and `CuteCursor.zip`. The app is not
-notarized by Apple, so on another Mac run
-`xattr -dr com.apple.quarantine "/Applications/Cute Cursor.app"` once before opening it.
-
 ### Adding a language
 
 Copy `Resources/Localization/en.lproj` to a folder for the new language, such as `ja.lproj`, and translate
@@ -101,5 +108,5 @@ the C code. `--yaw` (degrees) and `--scale` change the direction and size of the
 <p align="center">
   <img src="Resources/AppIcon/AppIcon.png" alt="Cute Cursor icon" height="150">
   <br>
-  A black cat that follows the pointer across your Mac's desktop.
+  A black cat that follows the pointer across your desktop.
 </p>

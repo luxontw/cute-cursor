@@ -229,6 +229,7 @@ var Host = (() => {
   let cat = null, state = "idle", size = 1, reduced = false, screens = [[0, 0, 1440, 900]], home = [0, 0, 1440, 900], notify = () => {};
   let mouse = null, last = null, feet = null, attached = false, bones = false, yarnOn = true;
   let loading = 0, dot = 0, front = false, demo = null, hold = null, drag = null, yarnFresh = true, moving = false;
+  let yarnIn = 0; // the yarn ball fades in once the intro is over
   let naps = 0, napTime = 0; // which sleep this is, and how long it has lasted
   const ripples = [], intro = { t: 0, on: false, k: 0 };
   const scale = () => BASE * size;
@@ -248,7 +249,7 @@ var Host = (() => {
     notify("hit", side, "", 0);
     const g = scale(), B = yarn.b, yaw = last ? last.pose.root.yaw : HEAD;
     if (!reduced) ripples.push({ x, y, t: 0, s: side === "both" ? g * 1.4 : g });
-    if (!yarnOn) return;
+    if (!yarnOn || intro.on) return;
     const G = B.x - x, m = B.z - y / SE, W = Math.hypot(G, m);
     if (W > B.r + 26 * g) return;
     const a = yaw + (side === "both" ? 0 : side === "left" ? -0.22 : 0.22), X = W > 4 ? 0.45 / W : 0;
@@ -291,7 +292,7 @@ var Host = (() => {
   };
 
   // ---------- Yarn dragging ----------
-  function yarnDown(x, y) { endDemo(); if (attached) hold = { x, y, on: false, t: 0, wait: 0 }; }
+  function yarnDown(x, y) { endDemo(); if (attached && !intro.on) hold = { x, y, on: false, t: 0, wait: 0 }; }
   function lift() {
     if (cat.grab({ height: (yarn.b.r * 1.45) / scale(), dy: yarn.b.r * CE })) hold.on = true;
     else hold = null;
@@ -307,7 +308,7 @@ var Host = (() => {
   }
   function startDemo() {
     if (demo || hold) return;
-    if (!attached || !yarnOn) { cat.trigger("stretch"); return; }
+    if (!attached || !yarnOn || intro.on) { cat.trigger("stretch"); return; }
     const c = yarn.center(), s = screenAt(c.x, c.y);
     demo = { t: 0, wait: 0, x: c.x, y: c.y, dir: c.x > s[0] + s[2] / 2 ? -1 : 1, w: Math.min(300, s[2] * 0.5), h: Math.min(110, (c.y - s[1]) * 0.4) };
     cat.pointerMove(c.x, c.y, clock);
@@ -423,10 +424,11 @@ var Host = (() => {
         for (const [r, a] of [[7.5, 0.1], [6, 0.18], [4.5, 0.32]]) { c.beginPath(); c.arc(x, y, r, 0, TAU); c.fillStyle = `rgba(60,60,58,${a * dot})`; c.fill(); }
       });
     }
-    if (yarnOn) {
+    if (yarnOn && !intro.on) {
       const z = !front && B.z * SE > g.y ? 4 : 2;
-      moving = yarn.changed();
-      surface(2, yarn.area(), z, moving || yarnFresh ? yarn.draw : null);
+      moving = yarn.changed() || yarnIn < 1;
+      yarnIn = reduced ? 1 : Math.min(1, yarnIn + dt / 0.3);
+      surface(2, yarn.area(), z, moving || yarnFresh ? (c) => { c.globalAlpha = yarnIn; yarn.draw(c); } : null);
       yarnFresh = false;
     }
     const s = g.scale, V = screenAt(g.x, g.y);

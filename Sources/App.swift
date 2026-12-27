@@ -85,13 +85,6 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         for s in Setting.allCases { prefs.addObserver(self, forKeyPath: s.rawValue, context: nil) }
         startTime = now
         startLink()
-        if !openedAtLogin { showSettings() }
-    }
-
-    /// Whether macOS started the app as a login item, rather than the user by opening it.
-    private var openedAtLogin: Bool {
-        let e = NSAppleEventManager.shared().currentAppleEvent
-        return e?.eventID == kAEOpenApplication && e?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
     }
 
     func applicationWillTerminate(_ n: Notification) { cursor.update(hidden: false) }

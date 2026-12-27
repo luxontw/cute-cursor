@@ -51,22 +51,14 @@ private struct SettingsView: View {
                 if canHideCursor { Toggle(localized("settings.hideCursor"), isOn: $hideCursor) }
                 Toggle(localized("settings.bones"), isOn: $bones)
             }
-            Section {
+            Section(localized("settings.performance")) {
                 Picker(localized("settings.frameRate"), selection: $frameRate) {
                     ForEach(Setting.frameRates, id: \.self) { Text(localized("settings.fps", $0)).tag($0) }
                 }
-            } header: { Text(localized("settings.performance")) } footer: {
-                Text(localized("settings.frameRateNote")).font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
             }
-            Section {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(localized("settings.version", Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""))
-                        Link(localized("settings.credit"), destination: URL(string: "https://github.com/luxontw")!)
-                    }.font(.callout).foregroundStyle(.secondary)
-                    Spacer()
-                    Button(localized("menu.quit")) { NSApp.terminate(nil) }
-                }
+            // In a footer, so the button has no box behind it.
+            Section {} footer: {
+                Button(localized("menu.quit")) { NSApp.terminate(nil) }.frame(maxWidth: .infinity, alignment: .trailing).padding(.top, 20)
             }
         }
         .formStyle(.grouped)

@@ -2,10 +2,6 @@
 
 [Full Changelog]({{CHANGELOG_URL}})
 
-Download **CuteCursor.dmg** below and move Cute Cursor to the Applications folder. The app is not notarized, so run this once in Terminal before you open it:
-
-```sh
-xattr -dr com.apple.quarantine "/Applications/Cute Cursor.app"
-```
+Download **CuteCursor.dmg** below. The app is not notarized, so follow the [installation steps](https://github.com/{{REPOSITORY}}#download-and-install) the first time you open it.
 
 {{CHANGES}}

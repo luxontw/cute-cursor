@@ -46,7 +46,7 @@ bash build.sh
 
 ```text
 build.sh          編譯、安裝、啟動
-scripts/          建立 macOS App、製作 dmg、產生 App 圖示
+scripts/          建立 macOS App、製作 dmg、產生 Release 說明和 App 圖示
 Resources/
   AppIcon/        App 圖示資源
   Localization/   介面文字

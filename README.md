@@ -47,7 +47,7 @@ The app is in English and Traditional Chinese, and follows the system language.
 
 ```text
 build.sh          Build, install and launch
-scripts/          Build the macOS app, make a disk image, generate the app icon
+scripts/          Build the macOS app, make a disk image, generate release notes and the app icon
 Resources/
   AppIcon/        App icon resources
   Localization/   Interface text

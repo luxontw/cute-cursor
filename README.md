@@ -9,7 +9,7 @@ English | [Chinese](README.zh-TW.md)
 ## Download and install
 
 > [!NOTE]
-> Requires macOS 14 or later, on Apple silicon or Intel.
+> Requires macOS 14 or later.
 
 **Install**: download **CuteCursor.dmg** from [Releases](https://github.com/luxontw/cute-cursor/releases/latest)
 and move Cute Cursor to the Applications folder.
@@ -35,22 +35,19 @@ To update, run the same command again.
 
 ## Uninstall
 
-Turn off "Open at Login" in the settings and choose "Quit Cute Cursor", then delete `Cute Cursor.app` and
+Turn off "Open at Login" in the menu bar menu and choose "Quit Cute Cursor", then delete `Cute Cursor.app` and
 `~/Library/Preferences/local.cute-cursor.cat.plist`.
 
 ## Usage
 
-The cat follows the pointer across the whole desktop. Clicks still reach the windows below.
+The cat follows the pointer, and clicks go through to the window below.
 
 - Click to swat with the left paw, right-click for the right paw, middle-click for both
 - Drag to make the cat stretch, or drag the yarn ball to have it carried along
 - Scroll to make the cat roll over
 - Move the pointer gently back and forth to make the cat purr, or shake it hard to make it dizzy
 - Leave the pointer still and the cat lies down to sleep
-- Open the app again to show its settings: Open at Login, frame rate, size, sound, yarn ball and more
-- Click the cat in the menu bar to play an action, send the cat away or call it back
-
-The app is in English and Traditional Chinese, and follows the system language.
+- Click the cat in the menu bar to play an action, send the cat away or call it back, and change the settings
 
 ## Development
 
@@ -67,14 +64,14 @@ Resources/
   Localization/   Interface text
   demo.gif        Animation in the README
   engine.js       Poses, rig, animations and behavior
-  host.js         Main loop: intro, yarn ball, swat ripples, pointer dot
+  host.js         Main loop: intro animation, yarn ball, swat ripples, pointer dot
   sounds/         Sound effects
 Sources/
   App.swift       Entry point of the app, menu, input
-  Settings.swift  Settings window, open at login
-  Engine.swift    Runs the JavaScript and paints each frame
-  Overlay.swift   Click-through windows on every screen
-  Rest.swift      Records the sleep loop and lets the system play it
+  Settings.swift  Settings, open at login
+  Engine.swift    Drawing commands
+  Overlay.swift   Transparent windows that show the cat
+  Rest.swift      Sleep animation
   rig.c           Skeleton, body and face of the cat in C
   kernels.c       Outline, rim lines, shadow and fill in C
   Sound.swift     Sound effects
@@ -92,7 +89,7 @@ writable).
 ### Adding a language
 
 Copy `Resources/Localization/en.lproj` to a folder for the new language, such as `ja.lproj`, and translate
-`Localizable.strings`. The build stops if a text is missing.
+`Localizable.strings`. The build stops if any text is missing and lists what is missing.
 
 ### Checking the drawing
 

@@ -5,8 +5,6 @@
 "menu.hideCat" = "Send the Cat Away";
 "menu.showCat" = "Call the Cat Back";
 "menu.actions" = "Actions";
-"menu.settings" = "Settings…";
-"menu.closeWindow" = "Close Window";
 "menu.quit" = "Quit Cute Cursor";
 
 /* Actions */
@@ -23,17 +21,13 @@
 "action.dizzy" = "Get Dizzy";
 "action.sleep" = "Sleep";
 
-/* Settings: also used in the menu */
-"settings.title" = "Cute Cursor Settings";
-"settings.general" = "General";
+/* Settings in the menu */
 "settings.openAtLogin" = "Open at Login";
 "settings.sound" = "Sound";
-"settings.cat" = "Cat";
 "settings.size" = "Size";
 "settings.yarn" = "Yarn Ball";
 "settings.hideCursor" = "Hide the System Pointer";
 "settings.bones" = "Show Skeleton";
-"settings.performance" = "Performance";
 "settings.frameRate" = "Maximum Frame Rate";
 "settings.fps" = "%ld fps";
 

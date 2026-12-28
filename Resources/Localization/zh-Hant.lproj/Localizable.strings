@@ -4,8 +4,6 @@
 "menu.hideCat" = "讓貓咪離開";
 "menu.showCat" = "叫貓咪回來";
 "menu.actions" = "動作";
-"menu.settings" = "設定⋯";
-"menu.closeWindow" = "關閉視窗";
 "menu.quit" = "結束 Cute Cursor";
 
 /* 動作 */
@@ -22,17 +20,13 @@
 "action.dizzy" = "暈倒";
 "action.sleep" = "休息睡覺";
 
-/* 設定：選單也會用到 */
-"settings.title" = "Cute Cursor 設定";
-"settings.general" = "一般";
+/* 選單裡的設定 */
 "settings.openAtLogin" = "登入時開啟";
 "settings.sound" = "聲音";
-"settings.cat" = "貓咪";
 "settings.size" = "大小";
 "settings.yarn" = "毛線球";
 "settings.hideCursor" = "隱藏系統游標";
 "settings.bones" = "顯示骨架";
-"settings.performance" = "效能";
 "settings.frameRate" = "最高幀率";
 "settings.fps" = "%ld fps";
 

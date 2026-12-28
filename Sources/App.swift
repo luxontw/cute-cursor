@@ -15,7 +15,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var state = "idle", frames = 0
     private var gripDown = false, pressed = false
     private var status: NSStatusItem!
-    private let menu = NSMenu(), settings = SettingsWindow()
+    private let menu = NSMenu()
     private let prefs = UserDefaults.standard
     private var active = true
     private var recorder: Recorder?, loop: Loop?, firstFrame = 0.0, parkedFrom = 0, parkedAt = 0.0, restTimer: Timer?
@@ -88,9 +88,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationWillTerminate(_ n: Notification) { cursor.update(hidden: false) }
-    func applicationShouldHandleReopen(_ s: NSApplication, hasVisibleWindows: Bool) -> Bool { 
+    func applicationShouldHandleReopen(_ s: NSApplication, hasVisibleWindows: Bool) -> Bool {
         if !active { toggleActive() }
-        showSettings()
         return false
     }
 
@@ -272,14 +271,6 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         status.button?.toolTip = "Cute Cursor"
         menu.delegate = self
         status.menu = menu
-        // Never visible, but gives the settings window its shortcuts.
-        let main = NSMenu(), top = NSMenuItem(), keys = NSMenu()
-        keys.addItem(withTitle: localized("menu.settings"), action: #selector(showSettings), keyEquivalent: ",").target = self
-        keys.addItem(withTitle: localized("menu.closeWindow"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
-        keys.addItem(withTitle: localized("menu.quit"), action: #selector(quit), keyEquivalent: "q").target = self
-        top.submenu = keys
-        main.addItem(top)
-        NSApp.mainMenu = main
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -306,25 +297,27 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
         let s = sub(localized("settings.size"))
         for (title, v) in Setting.sizes { add(title, #selector(setSize(_:)), to: s, on: abs(size - v) < 0.01, value: v) }
+        let f = sub(localized("settings.frameRate")), rate = prefs.integer(forKey: Setting.frameRate.rawValue)
+        for v in Setting.frameRates { add(localized("settings.fps", v), #selector(setFrameRate(_:)), to: f, on: rate == v, value: v) }
         toggle(localized("settings.sound"), .sound)
         toggle(localized("settings.yarn"), .yarn)
         if cursor.available { toggle(localized("settings.hideCursor"), .hideCursor) }
+        toggle(localized("settings.bones"), .bones)
         menu.addItem(.separator())
         add(localized("settings.openAtLogin"), #selector(toggleLogin), on: LoginItem.enabled)
-        add(localized("menu.settings"), #selector(showSettings), key: ",")
         add(localized("menu.quit"), #selector(quit), key: "q")
     }
 
     @objc private func act(_ i: NSMenuItem) { send("trigger", i.representedObject as! String) }
     @objc private func setSize(_ i: NSMenuItem) { prefs.set(i.representedObject as! Double, forKey: Setting.size.rawValue) }
+    @objc private func setFrameRate(_ i: NSMenuItem) { prefs.set(i.representedObject as! Int, forKey: Setting.frameRate.rawValue) }
     @objc private func toggle(_ i: NSMenuItem) {
         let key = i.representedObject as! String
         prefs.set(!prefs.bool(forKey: key), forKey: key)
     }
     @objc private func toggleLogin() { LoginItem.set(!LoginItem.enabled) }
-    @objc private func showSettings() { settings.show(canHideCursor: cursor.available) }
 
-    /// A setting changed, in the menu or in the window.
+    /// A setting changed in the menu.
     override func observeValue(forKeyPath key: String?, of object: Any?, change: [NSKeyValueChangeKey: Any]?, context: UnsafeMutableRawPointer?) {
         guard let key, let setting = Setting(rawValue: key) else { return }
         switch setting {

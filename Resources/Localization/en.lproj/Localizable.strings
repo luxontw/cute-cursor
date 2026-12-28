@@ -3,9 +3,9 @@
 
 /* Menu */
 "menu.hideCat" = "Send the Cat Away";
-"menu.showCat" = "Call the Cat Back";
+"menu.showCat" = "Bring the Cat Back";
 "menu.actions" = "Actions";
-"menu.quit" = "Quit Cute Cursor";
+"menu.quit" = "Quit";
 
 /* Actions */
 "action.walk" = "Walk";

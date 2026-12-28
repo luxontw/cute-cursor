@@ -34,7 +34,7 @@ curl -fL https://github.com/luxontw/cute-cursor/releases/latest/download/CuteCur
 
 ## 完整移除
 
-在選單列的選單關掉「登入時開啟」並按「結束 Cute Cursor」，再刪除 `Cute Cursor.app` 和
+在選單列的選單關掉「登入時開啟」並按「結束」，再刪除 `Cute Cursor.app` 和
 `~/Library/Preferences/local.cute-cursor.cat.plist`。
 
 ## 使用方式
@@ -91,13 +91,15 @@ bash build.sh
 
 ### 檢查繪製結果
 
+原始 JavaScript 以及 App 實際使用的 C 兩者畫出來的貓需要保持一致。修改 C 版本程式後，請重新建置並安裝 App，用兩種版本各輸出一張圖，確認是否相同。
+
 ```sh
-"/Applications/Cute Cursor.app/Contents/MacOS/CuteCursor" --sheet out.png
+APP="/Applications/Cute Cursor.app/Contents/MacOS/CuteCursor"
+"$APP" --sheet c.png                 # C
+"$APP" --sheet js.png --reference    # JavaScript
 ```
 
-不開啟視窗，把每個動作的八個影格畫成一張圖。
-加上 `--reference` 會改用原始 JavaScript 繪製，修改 C 程式後請比對兩張圖；
-`--yaw`（角度）和 `--scale` 可以改變貓咪的方向與大小。
+想檢查其他方向或大小，可以加上 `--yaw 90` 或 `--scale 2` 等選項。
 
 ---
 <p align="center">

@@ -2,9 +2,9 @@
 
 /* 選單 */
 "menu.hideCat" = "讓貓咪離開";
-"menu.showCat" = "叫貓咪回來";
+"menu.showCat" = "讓貓咪回來";
 "menu.actions" = "動作";
-"menu.quit" = "結束 Cute Cursor";
+"menu.quit" = "結束";
 
 /* 動作 */
 "action.walk" = "走路";
@@ -13,7 +13,7 @@
 "action.right" = "右手揮拍";
 "action.both" = "雙手揮拍";
 "action.drag" = "抓毛線球伸展";
-"action.load" = "載入中轉圈";
+"action.load" = "載入中";
 "action.roll" = "翻滾";
 "action.meow" = "喵喵叫";
 "action.purr" = "開心打呼";

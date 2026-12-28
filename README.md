@@ -35,7 +35,7 @@ To update, run the same command again.
 
 ## Uninstall
 
-Turn off "Open at Login" in the menu bar menu and choose "Quit Cute Cursor", then delete `Cute Cursor.app` and
+Turn off "Open at Login" in the menu bar menu and choose "Quit", then delete `Cute Cursor.app` and
 `~/Library/Preferences/local.cute-cursor.cat.plist`.
 
 ## Usage
@@ -47,7 +47,7 @@ The cat follows the pointer, and clicks go through to the window below.
 - Scroll to make the cat roll over
 - Move the pointer gently back and forth to make the cat purr, or shake it hard to make it dizzy
 - Leave the pointer still and the cat lies down to sleep
-- Click the cat in the menu bar to play an action, send the cat away or call it back, and change the settings
+- Click the cat in the menu bar to play an action, send the cat away or bring it back, and change the settings
 
 ## Development
 
@@ -93,13 +93,16 @@ Copy `Resources/Localization/en.lproj` to a folder for the new language, such as
 
 ### Checking the drawing
 
+The original JavaScript and the C code that the app uses must draw the same cat. After changing the C code,
+build and install the app again, save one picture from each version, and check that they match.
+
 ```sh
-"/Applications/Cute Cursor.app/Contents/MacOS/CuteCursor" --sheet out.png
+APP="/Applications/Cute Cursor.app/Contents/MacOS/CuteCursor"
+"$APP" --sheet c.png                 # C
+"$APP" --sheet js.png --reference    # JavaScript
 ```
 
-Draws eight frames of every animation into one picture, without opening a window.
-Add `--reference` to draw with the original JavaScript instead, and compare the two pictures after changing
-the C code. `--yaw` (degrees) and `--scale` change the direction and size of the cat.
+To check another direction or size, add options such as `--yaw 90` or `--scale 2`.
 
 ---
 <p align="center">
